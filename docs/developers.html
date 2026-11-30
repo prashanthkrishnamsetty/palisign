@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Developers — Palisign</title>
+<title>Developers | Palisign</title>
 <meta name="description" content="Palisign developer documentation: quickstart, API reference, signature scheme, policy reference, evidence verification.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6.5' fill='%230071e3'/%3E%3Cpath d='M7 17.5V9M12 17.5V6.5M17 17.5V11.5' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/style.css">
@@ -48,7 +48,7 @@ python3 -m venv .venv
 bash demo/run_demo.sh             <span class="cm"># nine scenarios + verified evidence chain</span></pre></div>
 
     <h2>Three-line integration</h2>
-    <p>The Python SDK works like Stripe's: one import, one decorator, done. The guard forwards only the four signature headers — never cookies or auth — to <code class="inline">POST /v1/decisions</code>, and denied agents get a 403 carrying the full verdict.</p>
+    <p>The Python SDK works like Stripe's: one import, one decorator, done. The guard forwards only the four signature headers, never cookies or auth, to <code class="inline">POST /v1/decisions</code>, and denied agents get a 403 carrying the full verdict.</p>
     <div class="codeblock"><pre><span class="kw">from</span> palisign <span class="kw">import</span> <span class="fn">guard</span>
 
 <span class="fn">@app.post</span>(<span class="st">"/checkout"</span>)
@@ -59,7 +59,7 @@ bash demo/run_demo.sh             <span class="cm"># nine scenarios + verified e
     <p>A complete customer app lives at <code class="inline">demo/integration_app.py</code>. Framework-free, call the client directly: <code class="inline">Palisign().verify(method=…, path=…, headers=…, body=…, action=…)</code> returns a <code class="inline">Verdict</code> with <code class="inline">.allowed</code>, <code class="inline">.tier</code>, <code class="inline">.reasons</code>, and <code class="inline">.evidence_id</code>.</p>
 
     <h2>Rust core</h2>
-    <p>The same API is implemented in Rust (<code class="inline">rust/</code>, axum + ed25519-dalek) because a verdict sits in front of every protected request and must be cheap. Same endpoints, same verdict JSON, same policy and registry files — the demo client runs unchanged against either server.</p>
+    <p>The same API is implemented in Rust (<code class="inline">rust/</code>, axum + ed25519-dalek) because a verdict sits in front of every protected request and must be cheap. Same endpoints, same verdict JSON, same policy and registry files, so the demo client runs unchanged against either server.</p>
     <div class="codeblock"><pre>cd rust &amp;&amp; cargo run --release
 <span class="cm"># palisign-core (rust) listening on :8400</span></pre></div>
 
@@ -86,7 +86,7 @@ Signature:         base64(ed25519_sig)</pre></div>
     <h3>The verdict object</h3>
     <table>
       <tr><th>Field</th><th>Meaning</th></tr>
-      <tr><td><code class="inline">decision</code></td><td><code class="inline">allow | deny</code> — what was enforced. In monitor mode this is always <code class="inline">allow</code>.</td></tr>
+      <tr><td><code class="inline">decision</code></td><td><code class="inline">allow | deny</code>. What was enforced. In monitor mode this is always <code class="inline">allow</code>.</td></tr>
       <tr><td><code class="inline">policy_decision</code></td><td>What the policy concluded, regardless of mode. Compare with <code class="inline">decision</code> to preview enforcement.</td></tr>
       <tr><td><code class="inline">tier</code></td><td><code class="inline">agent-rule | operator-rule | verified-default | unsigned-default</code></td></tr>
       <tr><td><code class="inline">verification.signature</code></td><td><code class="inline">valid | missing | invalid | expired | replayed | unverifiable</code></td></tr>
@@ -96,7 +96,7 @@ Signature:         base64(ed25519_sig)</pre></div>
     </table>
 
     <h2>Policy reference</h2>
-    <div class="codeblock"><pre>mode: enforce            <span class="cm"># or: monitor — classify everything, block nothing</span>
+    <div class="codeblock"><pre>mode: enforce            <span class="cm"># or: monitor (classify everything, block nothing)</span>
 defaults:
   min_registries: 1      <span class="cm"># signed agents must be active in N registries</span>
   rate_limit_per_minute: 60
@@ -108,7 +108,7 @@ operators:               <span class="cm"># rules by verified operator</span>
     allow_actions: [create_order, read_catalog]
     max_order_usd: 1000
     daily_cap_usd: 5000
-agents:                  <span class="cm"># rules by agent id — override operator rules</span>
+agents:                  <span class="cm"># rules by agent id (override operator rules)</span>
   shopbot:
     allow_actions: [create_order, read_catalog]
     max_order_usd: 500
@@ -126,7 +126,7 @@ agents:                  <span class="cm"># rules by agent id — override opera
     <h2>Verifying evidence</h2>
     <div class="codeblock"><pre>python -m palisign.evidence evidence.log
 <span class="cm"># OK  chain intact: 19 records verified</span></pre></div>
-    <p>Each record’s hash covers the previous record’s hash. Edit any byte of history and verification fails — hand the log and this one command to an auditor.</p>
+    <p>Each record’s hash covers the previous record’s hash. Edit any byte of history and verification fails. Hand the log and this one command to an auditor.</p>
 
     <h2>Docker</h2>
     <div class="codeblock"><pre>docker build -t palisign .

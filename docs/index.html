@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Palisign — The decision layer for AI agent traffic</title>
+<title>Palisign | The decision layer for AI agent traffic</title>
 <meta name="description" content="One API that turns 'an AI agent hit my endpoint' into a policy decision with evidence. Verify across every registry. Decide with your policy. Prove it.">
-<meta property="og:title" content="Palisign — The decision layer for AI agent traffic">
+<meta property="og:title" content="Palisign | The decision layer for AI agent traffic">
 <meta property="og:description" content="Verify across every registry. Decide with your policy. Prove it with evidence.">
 <meta property="og:type" content="website">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6.5' fill='%230071e3'/%3E%3Cpath d='M7 17.5V9M12 17.5V6.5M17 17.5V11.5' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -57,7 +57,7 @@
     <div class="cards" style="margin-top:0">
       <div class="card reveal" style="text-align:center">
         <div class="stat-num">4,700%</div>
-        <p>growth in AI agent traffic to US retail in one year. Agents are a channel now, and verified agents convert 2–3× better.</p>
+        <p>growth in AI agent traffic to US retail in one year. Agents are a channel now, and verified agents convert 2 to 3 times better.</p>
       </div>
       <div class="card reveal" style="text-align:center">
         <div class="stat-num">2.3%</div>
@@ -65,7 +65,7 @@
       </div>
       <div class="card reveal" style="text-align:center">
         <div class="stat-num">65%</div>
-        <p>of merchants already report false-positive decline rates of 2–10% of orders. Blocking agents is a revenue problem.</p>
+        <p>of merchants already report false-positive decline rates of 2 to 10% of orders. Blocking agents is a revenue problem.</p>
       </div>
     </div>
   </div>
@@ -87,7 +87,7 @@
       <div class="card reveal">
         <div class="num">2</div>
         <h3>Decide with your policy</h3>
-        <p>Graduated trust, not bot-or-human: explicit rules per agent, rules per operator, read-only for verified strangers, your choice for the unsigned 97%. Action scopes, per-order caps, daily spend caps, rate limits — all in plain YAML.</p>
+        <p>Graduated trust, not bot-or-human: explicit rules per agent, rules per operator, read-only for verified strangers, your choice for the unsigned 97%. Action scopes, per-order caps, daily spend caps, rate limits, all in plain YAML.</p>
       </div>
       <div class="card reveal">
         <div class="num">3</div>
@@ -131,7 +131,7 @@ curl -X POST https://api.palisign.com/verify \
 <span class="fn">@app.post</span>(<span class="st">"/api/orders"</span>)
 <span class="fn">@guard</span>(action=<span class="st">"create_order"</span>)
 <span class="kw">async def</span> <span class="fn">create_order</span>(order: Order, agent: VerifiedAgent):
-    <span class="cm"># agent.id, agent.operator, agent.tier — already verified</span>
+    <span class="cm"># agent.id, agent.operator, agent.tier: already verified</span>
     <span class="kw">return</span> fulfill(order)</pre>
     </div>
 
@@ -160,13 +160,13 @@ curl -X POST https://api.palisign.com/verify \
       <p class="lede">Each verdict is hashed together with the one before it. Change a single byte of history and verification fails. Auditors, disputes, and incident reviews get facts, not recollections.</p>
     </div>
     <div class="chain reveal">
-      <div class="block"><b>#1 DENY — unsigned</b>prev: 000000…<span class="h">hash: 8071d6…</span></div>
+      <div class="block"><b>#1 DENY: unsigned</b>prev: 000000…<span class="h">hash: 8071d6…</span></div>
       <div class="link-line"></div>
-      <div class="block"><b>#2 ALLOW — shopbot $120</b>prev: 8071d6…<span class="h">hash: 9f2e28…</span></div>
+      <div class="block"><b>#2 ALLOW: shopbot $120</b>prev: 8071d6…<span class="h">hash: 9f2e28…</span></div>
       <div class="link-line"></div>
-      <div class="block"><b>#3 DENY — cap exceeded</b>prev: 9f2e28…<span class="h">hash: 79d21c…</span></div>
+      <div class="block"><b>#3 DENY: cap exceeded</b>prev: 9f2e28…<span class="h">hash: 79d21c…</span></div>
       <div class="link-line"></div>
-      <div class="block"><b>#4 DENY — replay attack</b>prev: 79d21c…<span class="h">hash: b5ab14…</span></div>
+      <div class="block"><b>#4 DENY: replay attack</b>prev: 79d21c…<span class="h">hash: b5ab14…</span></div>
     </div>
   </div>
 </section>
@@ -189,7 +189,7 @@ curl -X POST https://api.palisign.com/verify \
       <div class="step reveal">
         <div class="num">2</div>
         <div>
-          <h3>Start in monitor mode — block nothing</h3>
+          <h3>Start in monitor mode and block nothing</h3>
           <p>One line: <code class="inline">mode: monitor</code>. Every would-be decision is recorded, nothing is enforced. You see exactly what your policy would allow and deny on real traffic before it can ever cost you an order.</p>
         </div>
       </div>
@@ -224,7 +224,7 @@ curl -X POST https://api.palisign.com/verify \
     <div class="faq">
       <details>
         <summary>Isn’t this just another bot blocker?</summary>
-        <p>No — mostly the opposite. Bot blockers answer “human or not.” Palisign answers “what is this specific agent allowed to do here,” which usually means letting more good agents through, safely: verified strangers get read-only instead of a CAPTCHA, and monitor mode means you never block anything you didn’t choose to.</p>
+        <p>No. Mostly the opposite. Bot blockers answer “human or not.” Palisign answers “what is this specific agent allowed to do here,” which usually means letting more good agents through, safely: verified strangers get read-only instead of a CAPTCHA, and monitor mode means you never block anything you didn’t choose to.</p>
       </details>
       <details>
         <summary>Does Palisign replace Cloudflare, Akamai, or my payment processor?</summary>
@@ -244,7 +244,7 @@ curl -X POST https://api.palisign.com/verify \
       </details>
       <details>
         <summary>Is it really open source?</summary>
-        <p>Yes — Apache-2.0, including the verifier, policy engine, and evidence chain. You can self-host everything today. The hosted cloud with live registry connectors and dashboards is what we charge for.</p>
+        <p>Yes. Apache-2.0, including the verifier, policy engine, and evidence chain. You can self-host everything today. The hosted cloud with live registry connectors and dashboards is what we charge for.</p>
       </details>
     </div>
   </div>
