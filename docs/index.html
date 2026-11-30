@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palisign — The decision layer for AI agent traffic</title>
+<meta name="description" content="One API that turns 'an AI agent hit my endpoint' into a policy decision with evidence. Verify across every registry. Decide with your policy. Prove it.">
+<meta property="og:title" content="Palisign — The decision layer for AI agent traffic">
+<meta property="og:description" content="Verify across every registry. Decide with your policy. Prove it with evidence.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6.5' fill='%230071e3'/%3E%3Cpath d='M7 17.5V9M12 17.5V6.5M17 17.5V11.5' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<nav class="site">
+  <div class="nav-inner">
+    <a class="nav-logo" href="index.html">
+      <svg width="22" height="22" viewBox="0 0 24 24"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0071e3"/><stop offset="1" stop-color="#7f5af0"/></linearGradient></defs><rect width="24" height="24" rx="6.5" fill="url(#lg)"/><path d="M7 17.5V9M12 17.5V6.5M17 17.5V11.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      Palisign
+    </a>
+    <div class="nav-links">
+      <a href="index.html#how" class="current">Product</a>
+      <a href="developers.html">Developers</a>
+      <a href="pricing.html">Pricing</a>
+      <a href="about.html">About</a>
+      <a href="careers.html">Careers</a>
+      <a href="contact.html">Contact</a>
+      <a class="nav-cta" href="contact.html">Get started</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <h1>Agents are at your door.<br><span class="grad">Palisign decides who gets in.</span></h1>
+  <p class="sub">One API that turns “an AI agent hit my endpoint” into a policy decision, with evidence you can hand to anyone who asks why.</p>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="contact.html">Become a design partner</a>
+    <a class="btn btn-ghost" href="developers.html">Read the docs</a>
+  </div>
+
+  <div class="verdict-wrap">
+    <div class="verdict-tabs" id="vtabs"></div>
+    <div class="verdict-card"><pre id="vbody"></pre></div>
+  </div>
+
+  <div class="standards">
+    <span class="standard-chip">Built on Web Bot Auth (IETF)</span>
+    <span class="standard-chip">RFC 9421 HTTP Message Signatures</span>
+    <span class="standard-chip">Mapped to OWASP Agentic Top 10</span>
+    <span class="standard-chip">Open source · Apache-2.0</span>
+  </div>
+</header>
+
+<section class="alt" style="padding:64px 22px">
+  <div class="inner">
+    <div class="cards" style="margin-top:0">
+      <div class="card reveal" style="text-align:center">
+        <div class="stat-num">4,700%</div>
+        <p>growth in AI agent traffic to US retail in one year. Agents are a channel now, and verified agents convert 2–3× better.</p>
+      </div>
+      <div class="card reveal" style="text-align:center">
+        <div class="stat-num">2.3%</div>
+        <p>of legitimate agent sessions carry a verified signature. Hard-deny the unsigned and you block 97% of real customers’ agents.</p>
+      </div>
+      <div class="card reveal" style="text-align:center">
+        <div class="stat-num">65%</div>
+        <p>of merchants already report false-positive decline rates of 2–10% of orders. Blocking agents is a revenue problem.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="inner">
+    <div class="reveal">
+      <div class="eyebrow">How it works</div>
+      <h2>Verify. Decide. Prove.</h2>
+      <p class="lede">Your CDN tells you a signature is valid. Palisign tells you whether to let this agent place a $40,000 order.</p>
+    </div>
+    <div class="cards">
+      <div class="card reveal">
+        <div class="num">1</div>
+        <h3>Verify everywhere</h3>
+        <p>Cryptographic signature checks (Web Bot Auth model) with replay protection and key rotation, plus one normalized answer across every registry: Visa TAP, Mastercard Agent Pay, Web Bot Auth directories. No single rail will score its competitors’ agents. A neutral layer can.</p>
+      </div>
+      <div class="card reveal">
+        <div class="num">2</div>
+        <h3>Decide with your policy</h3>
+        <p>Graduated trust, not bot-or-human: explicit rules per agent, rules per operator, read-only for verified strangers, your choice for the unsigned 97%. Action scopes, per-order caps, daily spend caps, rate limits — all in plain YAML.</p>
+      </div>
+      <div class="card reveal">
+        <div class="num">3</div>
+        <h3>Prove every decision</h3>
+        <p>Every allow and every deny lands in a hash-chained, tamper-evident evidence log. When an agent-placed order is disputed, you have the file: who, when, which registries vouched, which rule fired.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="integrate" class="alt">
+  <div class="inner">
+    <div class="reveal">
+      <div class="eyebrow">Integrate</div>
+      <h2>One endpoint. One verdict.</h2>
+      <p class="lede">Send us the request an agent made to you. Get back a normalized decision with every check itemized.</p>
+    </div>
+
+    <div class="code-tabs" id="ctabs">
+      <button class="active" data-pane="curl">cURL</button>
+      <button data-pane="python">Python middleware</button>
+      <button data-pane="response">The verdict</button>
+    </div>
+
+    <div class="codeblock" id="pane-curl">
+      <button class="copy-btn" onclick="copyPane('curl')">Copy</button>
+<pre><span class="cm"># Forward the agent's signed request for a decision</span>
+curl -X POST https://api.palisign.com/verify \
+  -H <span class="st">"Signature-Agent: shopbot"</span> \
+  -H <span class="st">"Signature-Created: 1764540000"</span> \
+  -H <span class="st">"Signature-Nonce: 8f3a91c2d4e5b6a7"</span> \
+  -H <span class="st">"Signature: kX4t…Zw=="</span> \
+  -d <span class="st">'{"action": "create_order", "amount_usd": 120}'</span></pre>
+    </div>
+
+    <div class="codeblock" id="pane-python" style="display:none">
+      <button class="copy-btn" onclick="copyPane('python')">Copy</button>
+<pre><span class="kw">from</span> palisign <span class="kw">import</span> <span class="fn">guard</span>
+
+<span class="cm"># One decorator. Out-of-policy agents never reach your code.</span>
+<span class="fn">@app.post</span>(<span class="st">"/api/orders"</span>)
+<span class="fn">@guard</span>(action=<span class="st">"create_order"</span>)
+<span class="kw">async def</span> <span class="fn">create_order</span>(order: Order, agent: VerifiedAgent):
+    <span class="cm"># agent.id, agent.operator, agent.tier — already verified</span>
+    <span class="kw">return</span> fulfill(order)</pre>
+    </div>
+
+    <div class="codeblock" id="pane-response" style="display:none">
+      <button class="copy-btn" onclick="copyPane('response')">Copy</button>
+<pre>{
+  <span class="k">"decision"</span>: <span class="st">"allow"</span>,
+  <span class="k">"tier"</span>: <span class="st">"agent-rule"</span>,
+  <span class="k">"agent"</span>: { <span class="k">"id"</span>: <span class="st">"shopbot"</span>, <span class="k">"operator"</span>: <span class="st">"acme-shopping-ai"</span> },
+  <span class="k">"verification"</span>: {
+    <span class="k">"signature"</span>: <span class="st">"valid"</span>,
+    <span class="k">"registries"</span>: { <span class="k">"webbotauth"</span>: <span class="st">"active"</span>, <span class="k">"visa-tap"</span>: <span class="st">"active"</span> }
+  },
+  <span class="k">"policy"</span>: { <span class="k">"checks"</span>: <span class="st">"7 passed / 7"</span> },
+  <span class="k">"evidence_id"</span>: <span class="st">"9f2e28bd4036a665…"</span>
+}</pre>
+    </div>
+  </div>
+</section>
+
+<section id="evidence" class="dark">
+  <div class="inner">
+    <div class="reveal">
+      <div class="eyebrow">Evidence</div>
+      <h2>Every decision, chained and checkable.</h2>
+      <p class="lede">Each verdict is hashed together with the one before it. Change a single byte of history and verification fails. Auditors, disputes, and incident reviews get facts, not recollections.</p>
+    </div>
+    <div class="chain reveal">
+      <div class="block"><b>#1 DENY — unsigned</b>prev: 000000…<span class="h">hash: 8071d6…</span></div>
+      <div class="link-line"></div>
+      <div class="block"><b>#2 ALLOW — shopbot $120</b>prev: 8071d6…<span class="h">hash: 9f2e28…</span></div>
+      <div class="link-line"></div>
+      <div class="block"><b>#3 DENY — cap exceeded</b>prev: 9f2e28…<span class="h">hash: 79d21c…</span></div>
+      <div class="link-line"></div>
+      <div class="block"><b>#4 DENY — replay attack</b>prev: 79d21c…<span class="h">hash: b5ab14…</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="onboard">
+  <div class="inner">
+    <div class="reveal">
+      <div class="eyebrow">Get started</div>
+      <h2>Onboard in an afternoon.<br>Never cause a false decline.</h2>
+      <p class="lede">False-positive declines are the #1 reason trust products get ripped out. Palisign is built to never cause one you didn’t explicitly choose.</p>
+    </div>
+    <div class="steps">
+      <div class="step reveal">
+        <div class="num">1</div>
+        <div>
+          <h3>Run the server</h3>
+          <p><code class="inline">git clone</code> the repo, then <code class="inline">pip install -e .</code> and <code class="inline">bash demo/run_demo.sh</code>. Nine scenarios, a live policy engine, and a verified evidence chain in under a minute.</p>
+        </div>
+      </div>
+      <div class="step reveal">
+        <div class="num">2</div>
+        <div>
+          <h3>Start in monitor mode — block nothing</h3>
+          <p>One line: <code class="inline">mode: monitor</code>. Every would-be decision is recorded, nothing is enforced. You see exactly what your policy would allow and deny on real traffic before it can ever cost you an order.</p>
+        </div>
+      </div>
+      <div class="step reveal">
+        <div class="num">3</div>
+        <div>
+          <h3>Write your policy</h3>
+          <p>Three lines of YAML per agent: allowed actions, per-order and daily spend caps, rate limits, how many registries must vouch. Verified strangers get read-only; you choose what happens to unsigned traffic.</p>
+        </div>
+      </div>
+      <div class="step reveal">
+        <div class="num">4</div>
+        <div>
+          <h3>Flip to enforce</h3>
+          <p>Call <code class="inline">POST /verify</code> from your gateway, or drop the middleware into FastAPI or Express. Allowed agents pass through; everything else gets a 403 and an evidence record.</p>
+        </div>
+      </div>
+    </div>
+    <div class="cta-row" style="margin-top:44px">
+      <a class="btn btn-primary" href="contact.html">Become a design partner</a>
+      <a class="btn btn-ghost" href="https://github.com/palisign/palisign">View on GitHub</a>
+    </div>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="inner-narrow">
+    <div class="reveal">
+      <div class="eyebrow">FAQ</div>
+      <h2>Fair questions.</h2>
+    </div>
+    <div class="faq">
+      <details>
+        <summary>Isn’t this just another bot blocker?</summary>
+        <p>No — mostly the opposite. Bot blockers answer “human or not.” Palisign answers “what is this specific agent allowed to do here,” which usually means letting more good agents through, safely: verified strangers get read-only instead of a CAPTCHA, and monitor mode means you never block anything you didn’t choose to.</p>
+      </details>
+      <details>
+        <summary>Does Palisign replace Cloudflare, Akamai, or my payment processor?</summary>
+        <p>No. They verify signatures at the edge and handle payment credentials. Palisign sits above them: it normalizes identity across all the registries, applies your business policy (scopes, spend caps, rates), and keeps the evidence. If your processor already handles agent auth, Palisign is still the layer that decides and proves.</p>
+      </details>
+      <details>
+        <summary>97% of agent traffic is unsigned. What do you do with it?</summary>
+        <p>Your choice, per policy: deny it, or give it a read-only tier so legitimate shopping agents can browse without transacting. Either way it’s classified and logged, so when those agents start signing (every major rail now pushes Web Bot Auth), your policy is already written.</p>
+      </details>
+      <details>
+        <summary>What stops someone replaying a captured signed request?</summary>
+        <p>Every signature covers a one-time nonce along with the method, path, body digest, and timestamp. The second presentation of the same nonce is rejected as a replay and recorded in the evidence log.</p>
+      </details>
+      <details>
+        <summary>Are you a KYC / identity provider?</summary>
+        <p>No. Verifying the human behind an agent belongs to KYC providers. Palisign consumes and surfaces those signals alongside registry status; it doesn’t replace them. Our threat model is public about what we don’t solve.</p>
+      </details>
+      <details>
+        <summary>Is it really open source?</summary>
+        <p>Yes — Apache-2.0, including the verifier, policy engine, and evidence chain. You can self-host everything today. The hosted cloud with live registry connectors and dashboards is what we charge for.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<footer class="site">
+  <div class="foot-grid">
+    <div class="foot-brand-col">
+      <div class="foot-brand">
+        <svg width="20" height="20" viewBox="0 0 24 24"><rect width="24" height="24" rx="6.5" fill="#1d1d1f"/><path d="M7 17.5V9M12 17.5V6.5M17 17.5V11.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+        Palisign
+      </div>
+      <p>The decision layer for AI agent traffic. Verify. Decide. Prove.</p>
+    </div>
+    <div>
+      <h4>Product</h4>
+      <ul>
+        <li><a href="index.html#how">How it works</a></li>
+        <li><a href="index.html#integrate">Integrate</a></li>
+        <li><a href="pricing.html">Pricing</a></li>
+        <li><a href="developers.html">Documentation</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Company</h4>
+      <ul>
+        <li><a href="about.html">About</a></li>
+        <li><a href="careers.html">Careers</a></li>
+        <li><a href="contact.html">Contact</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Resources</h4>
+      <ul>
+        <li><a href="https://github.com/palisign/palisign">GitHub</a></li>
+        <li><a href="https://github.com/palisign/palisign/blob/main/THREAT_MODEL.md">Threat model</a></li>
+        <li><a href="https://github.com/palisign/palisign/blob/main/SECURITY.md">Security policy</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Legal</h4>
+      <ul>
+        <li><a href="privacy.html">Privacy</a></li>
+        <li><a href="terms.html">Terms</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot-bottom">
+    <div>© 2026 Palisign. All rights reserved.</div>
+    <div>Open source under Apache-2.0.</div>
+  </div>
+</footer>
+
+<script>
+  const scenarios = {
+    "Unsigned agent": `{
+  "decision": "<span class='deny'>DENY</span>",
+  "tier": "<span class='s'>unsigned-default</span>",
+  "verification": { "signature": "<span class='s'>missing</span>", "registries": {} },
+  "reasons": [
+    "resolved to tier 'unsigned-default' with no permissions"
+  ],
+  "evidence_id": "<span class='s'>8071d6376b5ee926…</span>"
+}`,
+    "Verified, $120": `{
+  "decision": "<span class='allow'>ALLOW</span>",
+  "tier": "<span class='s'>agent-rule</span>",
+  "agent": { "id": "<span class='s'>shopbot</span>", "operator": "<span class='s'>acme-shopping-ai</span>" },
+  "verification": {
+    "signature": "<span class='s'>valid</span>",
+    "registries": { "webbotauth": "<span class='s'>active</span>", "visa-tap": "<span class='s'>active</span>" }
+  },
+  "policy": { "checks": "<span class='s'>7 passed / 7</span>" },
+  "evidence_id": "<span class='s'>9f2e28bd4036a665…</span>"
+}`,
+    "Daily cap hit": `{
+  "decision": "<span class='deny'>DENY</span>",
+  "tier": "<span class='s'>agent-rule</span>",
+  "agent": { "id": "<span class='s'>shopbot</span>" },
+  "verification": { "signature": "<span class='s'>valid</span>" },
+  "reasons": [
+    "$720.00 spent today + $300.00 vs daily cap $800.00"
+  ],
+  "evidence_id": "<span class='s'>79d21c8c1d37a3f5…</span>"
+}`,
+    "Replay attack": `{
+  "decision": "<span class='deny'>DENY</span>",
+  "tier": "<span class='s'>unsigned-default</span>",
+  "agent": { "id": "<span class='s'>shopbot</span>" },
+  "verification": { "signature": "<span class='s'>replayed</span>" },
+  "reasons": [
+    "signature nonce was already used (replay attack)"
+  ],
+  "evidence_id": "<span class='s'>b5ab14ff924db606…</span>"
+}`
+  };
+  const vtabs = document.getElementById("vtabs");
+  const vbody = document.getElementById("vbody");
+  Object.keys(scenarios).forEach((name, i) => {
+    const b = document.createElement("button");
+    b.textContent = name;
+    if (i === 1) { b.classList.add("active"); }
+    b.onclick = () => {
+      vtabs.querySelectorAll("button").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      vbody.innerHTML = scenarios[name];
+    };
+    vtabs.appendChild(b);
+  });
+  vbody.innerHTML = scenarios["Verified, $120"];
+
+  document.querySelectorAll("#ctabs button").forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll("#ctabs button").forEach(x => x.classList.remove("active"));
+      btn.classList.add("active");
+      ["curl","python","response"].forEach(p =>
+        document.getElementById("pane-" + p).style.display = p === btn.dataset.pane ? "" : "none");
+    };
+  });
+  function copyPane(p) {
+    const text = document.querySelector("#pane-" + p + " pre").innerText;
+    navigator.clipboard.writeText(text);
+    const btn = document.querySelector("#pane-" + p + " .copy-btn");
+    btn.textContent = "Copied";
+    setTimeout(() => btn.textContent = "Copy", 1200);
+  }
+
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add("on"); io.unobserve(e.target); } });
+  }, { threshold: 0.15 });
+  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+</script>
+</body>
+</html>

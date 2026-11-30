@@ -1,0 +1,37 @@
+# Palisign policy: what each trust tier is allowed to do on YOUR endpoints.
+#
+# mode:
+#   enforce  denies return 403
+#   monitor  nothing is blocked; would-be decisions are recorded so you
+#            can see what this policy WOULD do before turning it on.
+#            Start every rollout in monitor mode.
+mode: enforce
+
+defaults:
+  min_registries: 1 # signed agents must be active in at least this many registries
+  rate_limit_per_minute: 60 # applies to every caller unless a rule overrides it
+  read_only_actions: [read_catalog, verify]
+  # Only ~2% of legitimate agent traffic is signed today. Choose what
+  # the rest may do: deny | read_only
+  unsigned_agents: deny
+  # Signed + registry-vouched agents you have no explicit rule for:
+  verified_unknown_agents: read_only
+
+# Rules by verified operator (the company behind the agent).
+operators:
+  acme-shopping-ai:
+    allow_actions: [create_order, read_catalog, verify]
+    max_order_usd: 1000
+    daily_cap_usd: 5000
+    rate_limit_per_minute: 120
+
+# Rules by individual agent id. These override operator rules.
+agents:
+  shopbot:
+    allow_actions: [create_order, read_catalog, verify]
+    max_order_usd: 500
+    daily_cap_usd: 800
+  travelbot:
+    allow_actions: [read_catalog, verify]
+    max_order_usd: 0
+    rate_limit_per_minute: 5

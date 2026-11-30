@@ -1,0 +1,17 @@
+{
+  "shopbot": {
+    "public_key": "xKf303tduPvr58u8Hkpr5p8KfezZHg4bgunR3WiW0pw=",
+    "operator": "acme-shopping-ai",
+    "status": "active"
+  },
+  "roguebot": {
+    "public_key": "pnfRJ6gX0mTUkpKZV2xckXxinjofh+Eh/Wj1M7q0Nl0=",
+    "operator": "unknown-operator",
+    "status": "revoked"
+  },
+  "newbot": {
+    "public_key": "bM1h/3FF2cJuuovnHNeOLnrjfubP5VLIR8aigU1xe2U=",
+    "operator": "fresh-startup-ai",
+    "status": "active"
+  }
+}

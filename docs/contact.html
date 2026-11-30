@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Contact — Palisign</title>
+<meta name="description" content="Talk to Palisign: design partnerships, general questions, security reports, press.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6.5' fill='%230071e3'/%3E%3Cpath d='M7 17.5V9M12 17.5V6.5M17 17.5V11.5' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<nav class="site">
+  <div class="nav-inner">
+    <a class="nav-logo" href="index.html">
+      <svg width="22" height="22" viewBox="0 0 24 24"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0071e3"/><stop offset="1" stop-color="#7f5af0"/></linearGradient></defs><rect width="24" height="24" rx="6.5" fill="url(#lg)"/><path d="M7 17.5V9M12 17.5V6.5M17 17.5V11.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      Palisign
+    </a>
+    <div class="nav-links">
+      <a href="index.html#how">Product</a>
+      <a href="developers.html">Developers</a>
+      <a href="pricing.html">Pricing</a>
+      <a href="about.html">About</a>
+      <a href="careers.html">Careers</a>
+      <a href="contact.html" class="current">Contact</a>
+      <a class="nav-cta" href="#form">Get started</a>
+    </div>
+  </div>
+</nav>
+
+<header class="page-hero">
+  <div class="inner-narrow">
+    <div class="eyebrow">Contact</div>
+    <h1 class="page">Talk to a person.<br><span class="grad">Usually within a day.</span></h1>
+    <p class="lede">We’re a small team, which means the person answering is the person who can actually do something about it.</p>
+  </div>
+</header>
+
+<section class="alt" style="padding-top:48px" id="design-partner">
+  <div class="inner">
+    <div class="contact-grid">
+      <div class="contact-card reveal">
+        <h3>Design partnerships</h3>
+        <p>Two-week read-only pilot: we classify the agent traffic already hitting your endpoints and show you what you’re letting in blind. No code changes, nothing blocked.</p>
+        <a href="mailto:founders@palisign.com?subject=Design%20partner%20pilot">founders@palisign.com</a>
+      </div>
+      <div class="contact-card reveal">
+        <h3>General</h3>
+        <p>Questions about the product, the roadmap, integrations, or anything this site didn’t answer.</p>
+        <a href="mailto:hello@palisign.com">hello@palisign.com</a>
+      </div>
+      <div class="contact-card reveal">
+        <h3>Security</h3>
+        <p>Found a vulnerability? Please report privately. We acknowledge within 48 hours. See our <a href="https://github.com/palisign/palisign/blob/main/SECURITY.md">security policy</a>.</p>
+        <a href="mailto:security@palisign.com">security@palisign.com</a>
+      </div>
+      <div class="contact-card reveal">
+        <h3>Press</h3>
+        <p>Writing about agentic commerce, agent identity, or the trust stack? Happy to talk on the record.</p>
+        <a href="mailto:press@palisign.com">press@palisign.com</a>
+      </div>
+    </div>
+
+    <div class="inner-narrow" id="form">
+      <form class="contact" onsubmit="return sendMail(event)">
+        <h2 style="margin-top:56px">Or write to us here.</h2>
+        <div>
+          <label for="name">Name</label>
+          <input id="name" required placeholder="Your name">
+        </div>
+        <div>
+          <label for="email">Work email</label>
+          <input id="email" type="email" required placeholder="you@company.com">
+        </div>
+        <div>
+          <label for="topic">Topic</label>
+          <select id="topic">
+            <option>Design partner pilot</option>
+            <option>Product question</option>
+            <option>Careers</option>
+            <option>Press</option>
+            <option>Something else</option>
+          </select>
+        </div>
+        <div>
+          <label for="msg">Message</label>
+          <textarea id="msg" rows="5" required placeholder="What's going on with your agent traffic?"></textarea>
+        </div>
+        <button class="btn btn-primary" type="submit">Send message</button>
+        <p style="color:var(--ink-soft);font-size:13px">This opens your email client — your message goes directly to us, no tracking, no CRM black hole.</p>
+      </form>
+    </div>
+  </div>
+</section>
+
+<footer class="site">
+  <div class="foot-grid">
+    <div class="foot-brand-col">
+      <div class="foot-brand">
+        <svg width="20" height="20" viewBox="0 0 24 24"><rect width="24" height="24" rx="6.5" fill="#1d1d1f"/><path d="M7 17.5V9M12 17.5V6.5M17 17.5V11.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+        Palisign
+      </div>
+      <p>The decision layer for AI agent traffic. Verify. Decide. Prove.</p>
+    </div>
+    <div>
+      <h4>Product</h4>
+      <ul>
+        <li><a href="index.html#how">How it works</a></li>
+        <li><a href="index.html#integrate">Integrate</a></li>
+        <li><a href="pricing.html">Pricing</a></li>
+        <li><a href="developers.html">Documentation</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Company</h4>
+      <ul>
+        <li><a href="about.html">About</a></li>
+        <li><a href="careers.html">Careers</a></li>
+        <li><a href="contact.html">Contact</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Resources</h4>
+      <ul>
+        <li><a href="https://github.com/palisign/palisign">GitHub</a></li>
+        <li><a href="https://github.com/palisign/palisign/blob/main/THREAT_MODEL.md">Threat model</a></li>
+        <li><a href="https://github.com/palisign/palisign/blob/main/SECURITY.md">Security policy</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Legal</h4>
+      <ul>
+        <li><a href="privacy.html">Privacy</a></li>
+        <li><a href="terms.html">Terms</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot-bottom">
+    <div>© 2026 Palisign. All rights reserved.</div>
+    <div>Open source under Apache-2.0.</div>
+  </div>
+</footer>
+
+<script>
+  function sendMail(e) {
+    e.preventDefault();
+    const name = document.getElementById("name").value;
+    const email = document.getElementById("email").value;
+    const topic = document.getElementById("topic").value;
+    const msg = document.getElementById("msg").value;
+    const to = topic === "Careers" ? "careers@palisign.com"
+             : topic === "Press" ? "press@palisign.com"
+             : topic === "Design partner pilot" ? "founders@palisign.com"
+             : "hello@palisign.com";
+    const body = encodeURIComponent(msg + "\n\n— " + name + " (" + email + ")");
+    window.location.href = "mailto:" + to + "?subject=" + encodeURIComponent(topic) + "&body=" + body;
+    return false;
+  }
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add("on"); io.unobserve(e.target); } });
+  }, { threshold: 0.15 });
+  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+</script>
+</body>
+</html>
