@@ -31,7 +31,7 @@ dev = ["pytest>=8.0", "httpx>=0.27"]
 
 [project.urls]
 Homepage = "https://palisign.com"
-Repository = "https://github.com/palisign/palisign"
+Repository = "https://github.com/prashanthkrishnamsetty/palisign"
 
 [tool.setuptools]
 packages = ["palisign"]
