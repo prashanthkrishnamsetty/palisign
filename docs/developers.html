@@ -32,7 +32,7 @@
   <div class="inner-narrow">
     <div class="eyebrow">Developers</div>
     <h1 class="page">From zero to verdicts<br><span class="grad">in under a minute.</span></h1>
-    <p class="lede">One API call per protected request. The core is open source, so the same requests and verdicts also run on your own hardware if you ever need them to.</p>
+    <p class="lede">One API call per protected request. A signed agent request comes in, you ask Palisign, you get back a verdict with every check itemized.</p>
   </div>
 </header>
 
@@ -50,7 +50,7 @@ export PALISIGN_API_KEY=pk_...    <span class="cm"># issued when you request acc
 <span class="kw">async def</span> <span class="fn">checkout</span>(request: Request, agent: VerifiedAgent):
     <span class="cm"># only verified, in-policy agents ever reach this line</span>
     <span class="kw">return</span> fulfill(agent.id)</pre></div>
-    <p>A complete customer app lives at <code class="inline">demo/integration_app.py</code>. Framework-free, call the client directly: <code class="inline">Palisign().verify(method=…, path=…, headers=…, body=…, action=…)</code> returns a <code class="inline">Verdict</code> with <code class="inline">.allowed</code>, <code class="inline">.tier</code>, <code class="inline">.reasons</code>, and <code class="inline">.evidence_id</code>.</p>
+    <p>Framework-free, call the client directly: <code class="inline">Palisign().verify(method=…, path=…, headers=…, body=…, action=…)</code> returns a <code class="inline">Verdict</code> with <code class="inline">.allowed</code>, <code class="inline">.tier</code>, <code class="inline">.reasons</code>, and <code class="inline">.evidence_id</code>.</p>
 
     <h2>The signature scheme</h2>
     <p>Agents sign an Ed25519 signature over a canonical string of six fields, newline-joined, and send four headers. The model follows Web Bot Auth / RFC 9421; the wire format will converge on the RFC before 1.0.</p>
@@ -103,39 +103,15 @@ agents:                  <span class="cm"># rules by agent id (override operator
     max_order_usd: 500
     daily_cap_usd: 800</pre></div>
 
-    <h2>Run it yourself</h2>
-    <p>Companies on the hosted API never need this section. The entire core is Apache-2.0 open source for teams that want to evaluate without a key, deploy inside their own network, or read the code they are trusting. Everything below applies to self-hosted servers.</p>
-    <div class="codeblock"><pre>git clone https://github.com/prashanthkrishnamsetty/palisign
-cd palisign
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-.venv/bin/python demo/keygen.py   <span class="cm"># demo agent keys + mock registries</span>
-bash demo/run_demo.sh             <span class="cm"># nine scenarios + verified evidence chain</span></pre></div>
-
-    <h3>Rust core</h3>
-    <p>Verdicts are served by a Rust core (<code class="inline">rust/</code>, axum + ed25519-dalek) because a decision sits in front of every protected request and must be cheap. The Python server implements the same endpoints, verdict JSON, policy and registry files, so the demo client runs unchanged against either.</p>
-    <div class="codeblock"><pre>cd rust &amp;&amp; cargo run --release
-<span class="cm"># palisign-core (rust) listening on :8400</span></pre></div>
-
-    <h2>Server configuration</h2>
-    <table>
-      <tr><th>Env var</th><th>Default</th><th>Purpose</th></tr>
-      <tr><td><code class="inline">PALISIGN_POLICY</code></td><td>policies/default.yaml</td><td>Policy file</td></tr>
-      <tr><td><code class="inline">PALISIGN_REGISTRY_DIR</code></td><td>registries/</td><td>Registry directory</td></tr>
-      <tr><td><code class="inline">PALISIGN_EVIDENCE_LOG</code></td><td>evidence.log</td><td>Evidence chain path</td></tr>
-      <tr><td><code class="inline">PALISIGN_ALERT_WEBHOOK</code></td><td>unset</td><td>POST every enforced deny here</td></tr>
-    </table>
-
     <h2>Verifying evidence</h2>
-    <div class="codeblock"><pre>python -m palisign.evidence evidence.log
+    <p>Every decision is appended to a hash-chained evidence log: each record’s hash covers the previous record’s hash, so editing any byte of history makes verification fail. Export your log at any time and verify it with our standalone CLI; hand both to an auditor and the dispute is over.</p>
+    <div class="codeblock"><pre>palisign evidence verify export.log
 <span class="cm"># OK  chain intact: 19 records verified</span></pre></div>
-    <p>Each record’s hash covers the previous record’s hash. Edit any byte of history and verification fails. Hand the log and this one command to an auditor.</p>
 
-    <h2>Docker</h2>
-    <div class="codeblock"><pre>docker build -t palisign .
-docker run -p 8400:8400 -v palisign-data:/data palisign</pre></div>
+    <h2>Alerting</h2>
+    <p>Register a deny webhook and every enforced deny is POSTed to it with the full verdict, so your team sees exactly what was blocked and why, the moment it happens.</p>
 
-    <p style="margin-top:36px">Full threat model, OWASP mapping, and honest limits: <a href="https://github.com/prashanthkrishnamsetty/palisign/blob/main/THREAT_MODEL.md">THREAT_MODEL.md</a>. Something unclear? <a href="mailto:hello@palisign.com">hello@palisign.com</a>.</p>
+    <p style="margin-top:36px">Want the full threat model and the honest limits of the system? Ask us: <a href="mailto:hello@palisign.com">hello@palisign.com</a>. Security reports: <a href="mailto:security@palisign.com">security@palisign.com</a>, acknowledged within 48 hours.</p>
   </div>
 </section>
 
@@ -168,9 +144,8 @@ docker run -p 8400:8400 -v palisign-data:/data palisign</pre></div>
     <div>
       <h4>Resources</h4>
       <ul>
-        <li><a href="https://github.com/prashanthkrishnamsetty/palisign">GitHub</a></li>
-        <li><a href="https://github.com/prashanthkrishnamsetty/palisign/blob/main/THREAT_MODEL.md">Threat model</a></li>
-        <li><a href="https://github.com/prashanthkrishnamsetty/palisign/blob/main/SECURITY.md">Security policy</a></li>
+        <li><a href="developers.html">API reference</a></li>
+        <li><a href="mailto:security@palisign.com">Report a vulnerability</a></li>
       </ul>
     </div>
     <div>
@@ -183,7 +158,7 @@ docker run -p 8400:8400 -v palisign-data:/data palisign</pre></div>
   </div>
   <div class="foot-bottom">
     <div>© 2026 Palisign. All rights reserved.</div>
-    <div>Open source under Apache-2.0.</div>
+    <div>Built on open standards: Web Bot Auth, RFC 9421.</div>
   </div>
 </footer>
 </body>

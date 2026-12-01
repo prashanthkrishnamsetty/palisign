@@ -48,7 +48,7 @@
     <span class="standard-chip">Built on Web Bot Auth (IETF)</span>
     <span class="standard-chip">RFC 9421 HTTP Message Signatures</span>
     <span class="standard-chip">Mapped to OWASP Agentic Top 10</span>
-    <span class="standard-chip">Open source · Apache-2.0</span>
+    <span class="standard-chip">Monitor mode: zero-risk rollout</span>
   </div>
 </header>
 
@@ -210,7 +210,7 @@ curl -X POST https://api.palisign.com/verify \
     </div>
     <div class="cta-row" style="margin-top:44px">
       <a class="btn btn-primary" href="contact.html">Become a design partner</a>
-      <a class="btn btn-ghost" href="https://github.com/prashanthkrishnamsetty/palisign">View on GitHub</a>
+      <a class="btn btn-ghost" href="developers.html">Read the docs</a>
     </div>
   </div>
 </section>
@@ -240,11 +240,11 @@ curl -X POST https://api.palisign.com/verify \
       </details>
       <details>
         <summary>Are you a KYC / identity provider?</summary>
-        <p>No. Verifying the human behind an agent belongs to KYC providers. Palisign consumes and surfaces those signals alongside registry status; it doesn’t replace them. Our threat model is public about what we don’t solve.</p>
+        <p>No. Verifying the human behind an agent belongs to KYC providers. Palisign consumes and surfaces those signals alongside registry status; it doesn’t replace them. We are explicit with customers about what we don’t solve.</p>
       </details>
       <details>
-        <summary>Is it really open source?</summary>
-        <p>Yes. Apache-2.0, including the verifier, policy engine, and evidence chain. You can self-host everything today. The hosted cloud with live registry connectors and dashboards is what we charge for.</p>
+        <summary>What do you see of my traffic?</summary>
+        <p>Only what a verdict requires: the method, path, request body, and the four signature headers of the request being verified. The body is needed because the agent’s signature covers a hash of it. We never receive your cookies, auth headers, or session data, and protected endpoints are never proxied through us; your traffic keeps flowing directly to you.</p>
       </details>
     </div>
   </div>
@@ -279,9 +279,8 @@ curl -X POST https://api.palisign.com/verify \
     <div>
       <h4>Resources</h4>
       <ul>
-        <li><a href="https://github.com/prashanthkrishnamsetty/palisign">GitHub</a></li>
-        <li><a href="https://github.com/prashanthkrishnamsetty/palisign/blob/main/THREAT_MODEL.md">Threat model</a></li>
-        <li><a href="https://github.com/prashanthkrishnamsetty/palisign/blob/main/SECURITY.md">Security policy</a></li>
+        <li><a href="developers.html">API reference</a></li>
+        <li><a href="mailto:security@palisign.com">Report a vulnerability</a></li>
       </ul>
     </div>
     <div>
@@ -294,7 +293,7 @@ curl -X POST https://api.palisign.com/verify \
   </div>
   <div class="foot-bottom">
     <div>© 2026 Palisign. All rights reserved.</div>
-    <div>Open source under Apache-2.0.</div>
+    <div>Built on open standards: Web Bot Auth, RFC 9421.</div>
   </div>
 </footer>
 

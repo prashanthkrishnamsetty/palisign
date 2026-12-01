@@ -54,9 +54,9 @@
 
     <h2>The software</h2>
     <ul>
-      <li>The open-source Palisign server is self-hosted by you. We receive no data from your deployment: no telemetry, no phone-home, no usage statistics.</li>
-      <li>Evidence logs produced by your deployment are yours and never leave your infrastructure.</li>
-      <li>If we launch a hosted cloud service, it will have its own, more detailed privacy terms published before anything processes production traffic.</li>
+      <li>The Palisign API receives only what a verdict requires: the method, path, body, and signature headers of the request being verified. We never receive your cookies, auth headers, or session data, and your traffic is never proxied through us.</li>
+      <li>Evidence records of your decisions are yours: export them at any time, and they are never shared or sold.</li>
+      <li>Detailed service privacy terms are published to design partners before anything processes production traffic.</li>
     </ul>
 
     <h2>Design-partner pilots</h2>
@@ -99,9 +99,8 @@
     <div>
       <h4>Resources</h4>
       <ul>
-        <li><a href="https://github.com/prashanthkrishnamsetty/palisign">GitHub</a></li>
-        <li><a href="https://github.com/prashanthkrishnamsetty/palisign/blob/main/THREAT_MODEL.md">Threat model</a></li>
-        <li><a href="https://github.com/prashanthkrishnamsetty/palisign/blob/main/SECURITY.md">Security policy</a></li>
+        <li><a href="developers.html">API reference</a></li>
+        <li><a href="mailto:security@palisign.com">Report a vulnerability</a></li>
       </ul>
     </div>
     <div>
@@ -114,7 +113,7 @@
   </div>
   <div class="foot-bottom">
     <div>© 2026 Palisign. All rights reserved.</div>
-    <div>Open source under Apache-2.0.</div>
+    <div>Built on open standards: Web Bot Auth, RFC 9421.</div>
   </div>
 </footer>
 </body>
