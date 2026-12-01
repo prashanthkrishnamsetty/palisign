@@ -32,7 +32,7 @@
   <div class="inner-narrow">
     <div class="eyebrow">Developers</div>
     <h1 class="page">From zero to verdicts<br><span class="grad">in under a minute.</span></h1>
-    <p class="lede">Everything below runs locally from the open-source repo. The hosted API uses identical requests and verdicts.</p>
+    <p class="lede">One API call per protected request. The core is open source, so the same requests and verdicts also run on your own hardware if you ever need them to.</p>
   </div>
 </header>
 
@@ -40,15 +40,9 @@
   <div class="inner-narrow prose">
 
     <h2>Quickstart</h2>
-    <div class="codeblock"><pre>git clone https://github.com/prashanthkrishnamsetty/palisign
-cd palisign
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-.venv/bin/python demo/keygen.py   <span class="cm"># demo agent keys + mock registries</span>
-bash demo/run_demo.sh             <span class="cm"># nine scenarios + verified evidence chain</span></pre></div>
-
-    <h2>Three-line integration</h2>
-    <p>The Python SDK works like Stripe's: one import, one decorator, done. The guard forwards only the four signature headers, never cookies or auth, to <code class="inline">POST /v1/decisions</code>, and denied agents get a 403 carrying the full verdict.</p>
+    <p>The Python SDK works like Stripe's: one import, one decorator, done. Set your API key and the guard forwards only the four signature headers, never cookies or auth, to <code class="inline">POST /v1/decisions</code>; denied agents get a 403 carrying the full verdict.</p>
+    <div class="codeblock"><pre>pip install palisign
+export PALISIGN_API_KEY=pk_...    <span class="cm"># issued when you request access</span></pre></div>
     <div class="codeblock"><pre><span class="kw">from</span> palisign <span class="kw">import</span> <span class="fn">guard</span>
 
 <span class="fn">@app.post</span>(<span class="st">"/checkout"</span>)
@@ -57,11 +51,6 @@ bash demo/run_demo.sh             <span class="cm"># nine scenarios + verified e
     <span class="cm"># only verified, in-policy agents ever reach this line</span>
     <span class="kw">return</span> fulfill(agent.id)</pre></div>
     <p>A complete customer app lives at <code class="inline">demo/integration_app.py</code>. Framework-free, call the client directly: <code class="inline">Palisign().verify(method=…, path=…, headers=…, body=…, action=…)</code> returns a <code class="inline">Verdict</code> with <code class="inline">.allowed</code>, <code class="inline">.tier</code>, <code class="inline">.reasons</code>, and <code class="inline">.evidence_id</code>.</p>
-
-    <h2>Rust core</h2>
-    <p>The same API is implemented in Rust (<code class="inline">rust/</code>, axum + ed25519-dalek) because a verdict sits in front of every protected request and must be cheap. Same endpoints, same verdict JSON, same policy and registry files, so the demo client runs unchanged against either server.</p>
-    <div class="codeblock"><pre>cd rust &amp;&amp; cargo run --release
-<span class="cm"># palisign-core (rust) listening on :8400</span></pre></div>
 
     <h2>The signature scheme</h2>
     <p>Agents sign an Ed25519 signature over a canonical string of six fields, newline-joined, and send four headers. The model follows Web Bot Auth / RFC 9421; the wire format will converge on the RFC before 1.0.</p>
@@ -113,6 +102,20 @@ agents:                  <span class="cm"># rules by agent id (override operator
     allow_actions: [create_order, read_catalog]
     max_order_usd: 500
     daily_cap_usd: 800</pre></div>
+
+    <h2>Run it yourself</h2>
+    <p>Companies on the hosted API never need this section. The entire core is Apache-2.0 open source for teams that want to evaluate without a key, deploy inside their own network, or read the code they are trusting. Everything below applies to self-hosted servers.</p>
+    <div class="codeblock"><pre>git clone https://github.com/prashanthkrishnamsetty/palisign
+cd palisign
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/python demo/keygen.py   <span class="cm"># demo agent keys + mock registries</span>
+bash demo/run_demo.sh             <span class="cm"># nine scenarios + verified evidence chain</span></pre></div>
+
+    <h3>Rust core</h3>
+    <p>Verdicts are served by a Rust core (<code class="inline">rust/</code>, axum + ed25519-dalek) because a decision sits in front of every protected request and must be cheap. The Python server implements the same endpoints, verdict JSON, policy and registry files, so the demo client runs unchanged against either.</p>
+    <div class="codeblock"><pre>cd rust &amp;&amp; cargo run --release
+<span class="cm"># palisign-core (rust) listening on :8400</span></pre></div>
 
     <h2>Server configuration</h2>
     <table>
