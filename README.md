@@ -128,8 +128,13 @@ Docker (the container binds its own interface; publish it to loopback only):
 
 ```bash
 docker build -t palisign .
+chmod 644 api-keys    # the container runs as an unprivileged user; the file holds only key hashes
 docker run -p 127.0.0.1:8400:8400 -v "$PWD/api-keys:/keys:ro" -e PALISIGN_API_KEYS_FILE=/keys palisign
 ```
+
+The demo policy's `origins` assume port 8400. On another host port, set
+`-e PALISIGN_ORIGINS=http://127.0.0.1:<port>`. Evidence, its signing key and
+the writable registry live in the `/data` volume.
 
 Other commands: `palisign sign` prints Web Bot Auth headers for a curl request,
 `palisign directory <url>` fetches and lists a key directory, `palisign keygen`
@@ -195,7 +200,7 @@ later hash. So save `GET /v1/evidence/head` (signed with `evidence.key`)
 somewhere the log's writers cannot change, then verify against it:
 
 ```bash
-palisign evidence verify evidence.log --anchor head.json --public-key <key printed at startup>
+palisign evidence verify evidence.log --anchor head.json --public-key=<key printed at startup>
 ```
 
 That detects rewrites and truncation of everything up to the anchored head.

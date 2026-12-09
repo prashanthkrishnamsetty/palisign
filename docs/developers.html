@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Developers | Palisign</title>
-<meta name="description" content="Palisign developer documentation: quickstart, API reference, signature scheme, policy reference, evidence verification.">
+<meta name="description" content="Palisign developer documentation: quickstart, telling bots from humans, the signature scheme, the agent registry, API and policy reference, evidence verification.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6.5' fill='%230071e3'/%3E%3Cpath d='M7 17.5V9M12 17.5V6.5M17 17.5V11.5' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/style.css">
 </head>
@@ -32,7 +32,7 @@
   <div class="inner-narrow">
     <div class="eyebrow">Developers</div>
     <h1 class="page">From zero to verdicts<br><span class="grad">in under a minute.</span></h1>
-    <p class="lede">One API call per protected request. A signed agent request comes in, you ask Palisign, you get back a verdict with every check itemized.</p>
+    <p class="lede">One API call per protected request. A request comes in, you ask Palisign, you get back who sent it and a verdict with every check itemized.</p>
   </div>
 </header>
 
@@ -40,36 +40,82 @@
   <div class="inner-narrow prose">
 
     <h2>Quickstart</h2>
-    <p>The Python SDK works like Stripe's: one import, one decorator, done. Set your API key and the guard forwards only the four signature headers, never cookies or auth, to <code class="inline">POST /v1/decisions</code>; denied agents get a 403 carrying the full verdict.</p>
-    <div class="codeblock"><pre>pip install palisign
-export PALISIGN_API_KEY=pk_...    <span class="cm"># issued when you request access</span></pre></div>
-    <div class="codeblock"><pre><span class="kw">from</span> palisign <span class="kw">import</span> <span class="fn">guard</span>
+    <p>One call per protected request. Your backend or edge worker forwards the request it received to <code class="inline">POST /v1/decisions</code> with your API key, and acts on <code class="inline">decision</code>. Keys are issued when you request access and come in two scopes: <code class="inline">decide</code> for this endpoint and <code class="inline">admin</code> for the registry, stats and evidence routes.</p>
+    <div class="codeblock"><pre>curl https://api.palisign.com/v1/decisions \
+  -H <span class="st">"Authorization: Bearer $PALISIGN_API_KEY"</span> \
+  -d <span class="st">'{
+    "method": "POST",
+    "url": "https://shop.example.com/api/orders?ref=agent",
+    "headers": { "signature-input": "…", "signature": "…", "signature-agent": "…",
+                 "content-digest": "…", "user-agent": "…", "accept-language": "…" },
+    "body_b64": "eyJhbW91bnRfdXNkIjogMTIwfQ==",
+    "action": "create_order",
+    "client_ip": "203.0.113.7",
+    "edge": { "provider": "cloudflare", "bot_score": 12, "verified_bot": false }
+  }'</span></pre></div>
+    <table>
+      <tr><th>Field</th><th>Meaning</th></tr>
+      <tr><td><code class="inline">method</code>, <code class="inline">url</code></td><td>Required. The absolute URL your app received, query included. Its origin must be one your policy lists.</td></tr>
+      <tr><td><code class="inline">headers</code></td><td>Forward the signature fields, <code class="inline">content-digest</code>, <code class="inline">user-agent</code>, <code class="inline">accept-language</code>, <code class="inline">sec-fetch-*</code>, <code class="inline">sec-ch-ua*</code>, and <code class="inline">authorization</code> only when it is a <code class="inline">PrivateToken</code>. Never cookies or your own auth. A value may be a list for repeated fields.</td></tr>
+      <tr><td><code class="inline">body_b64</code></td><td>The request body, base64. Needed because the signature covers its digest.</td></tr>
+      <tr><td><code class="inline">action</code>, <code class="inline">amount_usd</code></td><td>What the request does (default <code class="inline">verify</code>) and, for orders, the amount. Without <code class="inline">amount_usd</code> it is read from the body.</td></tr>
+      <tr><td><code class="inline">client_ip</code>, <code class="inline">edge</code></td><td>Optional. The client address (used to verify crawlers by IP range) and your CDN’s bot signals.</td></tr>
+    </table>
+    <p>On a deny, return the verdict’s <code class="inline">challenges</code>: an <code class="inline">Accept-Signature</code> header with a 403 tells agents how to sign, and a <code class="inline">WWW-Authenticate: PrivateToken</code> header with a 401 lets a browser prove there is a human without a CAPTCHA.</p>
 
-<span class="fn">@app.post</span>(<span class="st">"/checkout"</span>)
-<span class="fn">@guard</span>(action=<span class="st">"create_order"</span>)
-<span class="kw">async def</span> <span class="fn">checkout</span>(request: Request, agent: VerifiedAgent):
-    <span class="cm"># only verified, in-policy agents ever reach this line</span>
-    <span class="kw">return</span> fulfill(agent.id)</pre></div>
-    <p>Framework-free, call the client directly: <code class="inline">Palisign().verify(method=…, path=…, headers=…, body=…, action=…)</code> returns a <code class="inline">Verdict</code> with <code class="inline">.allowed</code>, <code class="inline">.tier</code>, <code class="inline">.reasons</code>, and <code class="inline">.evidence_id</code>.</p>
+    <h2>Who sent it</h2>
+    <p>Every verdict carries a <code class="inline">client</code> object. The strongest evidence wins:</p>
+    <table>
+      <tr><th>Evidence</th><th><code class="inline">client.kind</code></th><th>Confidence</th></tr>
+      <tr><td>Valid Web Bot Auth, Visa TAP or Agent Pay signature</td><td><code class="inline">signed_agent</code></td><td>verified</td></tr>
+      <tr><td>Client IP in a registered crawler’s published ranges, matching User-Agent</td><td><code class="inline">ip_verified_bot</code></td><td>high</td></tr>
+      <tr><td>Your CDN’s verified-bot flag</td><td><code class="inline">edge_verified_bot</code></td><td>high</td></tr>
+      <tr><td>Valid Privacy Pass token (RFC 9577/9578)</td><td><code class="inline">attested_human</code></td><td>high</td></tr>
+      <tr><td>Failed signature, bot or HTTP-library User-Agent, User-Agent claiming a registered agent it isn’t</td><td><code class="inline">failed_signature</code>, <code class="inline">declared_bot</code>, <code class="inline">automation_tool</code>, <code class="inline">impersonation_suspected</code></td><td>high</td></tr>
+      <tr><td>Your CDN’s bot score (1 to 29 automated)</td><td><code class="inline">edge_scored_bot</code>, <code class="inline">edge_scored_human</code></td><td>medium</td></tr>
+      <tr><td>Browser headers that do or don’t add up</td><td><code class="inline">suspected_automation</code>, <code class="inline">likely_human</code></td><td>low</td></tr>
+    </table>
+    <p><code class="inline">client.class</code> is <code class="inline">bot</code>, <code class="inline">human</code> or <code class="inline">unknown</code>, and <code class="inline">client.signals</code> lists every piece of evidence considered. For signed agents, <code class="inline">acting_for_human</code> says whether a person directed the request (a <code class="inline">fetcher</code> agent or a payment-network tag) or an autonomous crawler made it. Privacy Pass tokens are single use and only answer a recent challenge (one-hour windows by default).</p>
 
     <h2>The signature scheme</h2>
-    <p>Agents sign an Ed25519 signature over a canonical string of six fields, newline-joined, and send four headers. The model follows Web Bot Auth / RFC 9421; the wire format will converge on the RFC before 1.0.</p>
-    <div class="codeblock"><pre><span class="cm"># canonical string</span>
-METHOD \n PATH \n SHA256(body) \n CREATED \n NONCE \n AGENT_ID
+    <p>Agents sign requests with RFC 9421 HTTP Message Signatures (Ed25519), following the IETF Web Bot Auth draft. The <code class="inline">Signature-Agent</code> URL is the agent’s identity: Palisign fetches its key directory from there, or uses the keys its registry entry pins. Visa TAP (<code class="inline">agent-browser-auth</code>, <code class="inline">agent-payer-auth</code>) signatures are looked up by <code class="inline">keyid</code> in the matching registry.</p>
+    <div class="codeblock"><pre>Signature-Agent: sig1=<span class="st">"https://agent.example/.well-known/http-message-signatures-directory"</span>
+Signature-Input: sig1=(<span class="st">"@method" "@authority" "@path" "@query"</span> <span class="st">"signature-agent";key="sig1" "content-digest"</span>)
+                 ;created=1764540000;expires=1764540300;keyid=<span class="st">"&lt;JWK thumbprint&gt;"</span>
+                 ;nonce=<span class="st">"&lt;random&gt;"</span>;tag=<span class="st">"web-bot-auth"</span>
+Signature:       sig1=:&lt;base64 Ed25519 signature&gt;:
+Content-Digest:  sha-256=:&lt;base64 SHA-256 of the body&gt;:</pre></div>
+    <table>
+      <tr><th>Rule</th><th>Reads</th><th>Orders and other state-changing actions</th></tr>
+      <tr><td>Covered components</td><td><code class="inline">@authority</code> (or <code class="inline">@target-uri</code>) and the <code class="inline">signature-agent</code> member</td><td>Also <code class="inline">@method</code>, <code class="inline">@path</code>, <code class="inline">@query</code>, and <code class="inline">content-digest</code> when there is a body</td></tr>
+      <tr><td>Lifetime (<code class="inline">expires − created</code>)</td><td>up to 24 hours</td><td>up to 8 minutes</td></tr>
+      <tr><td>Nonce</td><td>optional, checked if present</td><td>required, single use</td></tr>
+    </table>
+    <p>Signatures over an origin your policy doesn’t list are rejected, so a signature made for another site can’t be relayed to you. Keys published in specifications are rejected too. Key directories are fetched over HTTPS only, without redirects, from public addresses, and cached per <code class="inline">Cache-Control</code>.</p>
 
-<span class="cm"># request headers</span>
-Signature-Agent:   shopbot
-Signature-Created: 1764540000        <span class="cm"># unix seconds, ±300s skew</span>
-Signature-Nonce:   8f3a91c2d4e5b6a7  <span class="cm"># one-time; replays are rejected</span>
-Signature:         base64(ed25519_sig)</pre></div>
+    <h2>The agent registry</h2>
+    <p>Palisign keeps one registry across every source it knows (Web Bot Auth lists, Visa TAP, Mastercard Agent Pay, crawler IP lists) plus your own entries. Each agent is <code class="inline">active</code>, <code class="inline">pending</code> or <code class="inline">revoked</code>. Revoking an agent revokes its id, its key directory and its keys in every source. Agents no source lists can still be verified through their own key directory; they get the read-only <code class="inline">verified-unlisted</code> tier.</p>
+    <div class="codeblock"><pre><span class="cm"># submit: Palisign fetches the directory, checks the keys, lists the agent as pending</span>
+curl -H <span class="st">"Authorization: Bearer $ADMIN_KEY"</span> https://api.palisign.com/v1/registry/agents \
+  -d <span class="st">'{"id": "acme-agent", "operator": "acme",
+       "signature_agent": "https://agent.acme.example/.well-known/http-message-signatures-directory"}'</span>
+
+<span class="cm"># approve it, or revoke any agent, including one from a shared source</span>
+curl -H <span class="st">"Authorization: Bearer $ADMIN_KEY"</span> https://api.palisign.com/v1/registry/agents/acme-agent/status \
+  -d <span class="st">'{"status": "active"}'</span></pre></div>
 
     <h2>API reference</h2>
     <table>
-      <tr><th>Endpoint</th><th>Purpose</th></tr>
-      <tr><td><code class="inline">POST /verify</code></td><td>Verify any forwarded request; returns the full verdict. Use this from a gateway.</td></tr>
-      <tr><td><code class="inline">GET /stats</code></td><td>Counters since startup: decisions, tiers, signature states.</td></tr>
-      <tr><td><code class="inline">GET /health</code></td><td>Liveness + active mode (enforce/monitor).</td></tr>
-      <tr><td><code class="inline">POST /api/orders</code>, <code class="inline">GET /api/catalog</code></td><td>Demo protected endpoints showing the enforcement pattern.</td></tr>
+      <tr><th>Endpoint</th><th>Key</th><th>Purpose</th></tr>
+      <tr><td><code class="inline">POST /v1/decisions</code></td><td>decide</td><td>Decide on a forwarded request; returns the full verdict.</td></tr>
+      <tr><td><code class="inline">GET /v1/registry/agents</code>, <code class="inline">GET /v1/registry/agents/{id}</code></td><td>admin</td><td>List agents, or one agent with its status in every source.</td></tr>
+      <tr><td><code class="inline">POST /v1/registry/agents</code></td><td>admin</td><td>Submit an agent for review.</td></tr>
+      <tr><td><code class="inline">POST /v1/registry/agents/{id}/status</code></td><td>admin</td><td>Approve, move back to pending, or revoke.</td></tr>
+      <tr><td><code class="inline">GET /v1/registry.txt</code></td><td>admin</td><td>Export active agents in the IETF registry text format.</td></tr>
+      <tr><td><code class="inline">GET /v1/evidence/head</code></td><td>admin</td><td>Signed head of the evidence chain.</td></tr>
+      <tr><td><code class="inline">GET /stats</code></td><td>admin</td><td>Counters since startup: decisions, tiers, signature states, client kinds.</td></tr>
+      <tr><td><code class="inline">POST /verify</code></td><td>none</td><td>Verifies the request as received. Agents use it to check their own signatures.</td></tr>
+      <tr><td><code class="inline">GET /health</code></td><td>none</td><td>Liveness and active mode (enforce/monitor).</td></tr>
     </table>
 
     <h3>The verdict object</h3>
@@ -77,21 +123,43 @@ Signature:         base64(ed25519_sig)</pre></div>
       <tr><th>Field</th><th>Meaning</th></tr>
       <tr><td><code class="inline">decision</code></td><td><code class="inline">allow | deny</code>. What was enforced. In monitor mode this is always <code class="inline">allow</code>.</td></tr>
       <tr><td><code class="inline">policy_decision</code></td><td>What the policy concluded, regardless of mode. Compare with <code class="inline">decision</code> to preview enforcement.</td></tr>
-      <tr><td><code class="inline">tier</code></td><td><code class="inline">agent-rule | operator-rule | verified-default | unsigned-default</code></td></tr>
-      <tr><td><code class="inline">verification.signature</code></td><td><code class="inline">valid | missing | invalid | expired | replayed | unverifiable</code></td></tr>
-      <tr><td><code class="inline">verification.registries</code></td><td>Per-registry status: <code class="inline">active | revoked | unknown</code></td></tr>
-      <tr><td><code class="inline">policy.checks</code></td><td>Every check, itemized, pass/fail with detail.</td></tr>
-      <tr><td><code class="inline">evidence_id</code></td><td>Hash of this decision’s record in the evidence chain.</td></tr>
+      <tr><td><code class="inline">tier</code></td><td><code class="inline">agent-rule | operator-rule | verified-default | verified-unlisted | ip-verified | human-attested | revoked | unsigned-default | unclassified-default</code></td></tr>
+      <tr><td><code class="inline">agent</code></td><td>The verified agent: <code class="inline">id</code>, <code class="inline">operator</code>, <code class="inline">category</code>, <code class="inline">listed</code>, <code class="inline">trigger</code>, <code class="inline">purpose</code>. Empty unless verified.</td></tr>
+      <tr><td><code class="inline">client</code></td><td><code class="inline">class</code>, <code class="inline">kind</code>, <code class="inline">confidence</code>, <code class="inline">acting_for_human</code>, <code class="inline">claimed_agent</code> and the <code class="inline">signals</code> behind them.</td></tr>
+      <tr><td><code class="inline">verification.signature</code></td><td><code class="inline">valid | missing | invalid | expired | replayed | unverifiable</code>, with a plain-language <code class="inline">detail</code></td></tr>
+      <tr><td><code class="inline">verification.binding</code></td><td><code class="inline">request</code> when the signature covers method, path, query and body; <code class="inline">authority</code> when it fits any request to your site until it expires.</td></tr>
+      <tr><td><code class="inline">verification.registries</code></td><td>Per-source status: <code class="inline">active | pending | revoked | unknown</code></td></tr>
+      <tr><td><code class="inline">policy.checks</code>, <code class="inline">reasons</code></td><td>Every check, itemized, pass/fail with detail, and the failed ones in plain words.</td></tr>
+      <tr><td><code class="inline">challenges</code></td><td>On a deny: <code class="inline">accept_signature</code> and <code class="inline">www_authenticate</code> header values to send back.</td></tr>
+      <tr><td><code class="inline">evidence_id</code>, <code class="inline">evidence_seq</code></td><td>Hash and position of this decision’s record in the evidence chain.</td></tr>
     </table>
 
     <h2>Policy reference</h2>
+    <p>Unknown keys are rejected, so a typo can never silently loosen a policy.</p>
     <div class="codeblock"><pre>mode: enforce            <span class="cm"># or: monitor (classify everything, block nothing)</span>
+origins: [https://shop.example.com]   <span class="cm"># signatures for any other origin are rejected</span>
+signatures:
+  sensitive_max_lifetime_seconds: 480 <span class="cm"># orders: 8-minute signatures</span>
+  require_request_binding: true       <span class="cm"># orders must cover method, path, query, body</span>
+discovery:
+  enabled: true          <span class="cm"># verify unlisted agents through their key directory</span>
+humans:
+  privacy_pass:
+    issuers:
+      - name: pat-issuer.example
+        token_key: <span class="st">"&lt;issuer public key&gt;"</span>
 defaults:
-  min_registries: 1      <span class="cm"># signed agents must be active in N registries</span>
-  rate_limit_per_minute: 60
+  min_registries: 1      <span class="cm"># listed agents must be active in N sources</span>
+  rate_limit_per_minute: 60   <span class="cm"># per verified identity, else per client IP</span>
   read_only_actions: [read_catalog, verify]
-  unsigned_agents: deny             <span class="cm"># deny | read_only</span>
+  unsigned_agents: deny            <span class="cm"># automated-looking unsigned traffic: deny | read_only</span>
+  unclassified: read_only          <span class="cm"># unsigned traffic that may be human</span>
   verified_unknown_agents: read_only
+  unlisted_agents: read_only
+  ip_verified_bots: read_only
+  attested_humans:                 <span class="cm"># Privacy Pass-attested visitors</span>
+    allow_actions: [read_catalog, create_order]
+    max_order_usd: 200
 operators:               <span class="cm"># rules by verified operator</span>
   acme-shopping-ai:
     allow_actions: [create_order, read_catalog]
@@ -104,9 +172,10 @@ agents:                  <span class="cm"># rules by agent id (override operator
     daily_cap_usd: 800</pre></div>
 
     <h2>Verifying evidence</h2>
-    <p>Every decision is appended to a hash-chained evidence log: each record’s hash covers the previous record’s hash, so editing any byte of history makes verification fail. Export your log at any time and verify it with our standalone CLI; hand both to an auditor and the dispute is over.</p>
-    <div class="codeblock"><pre>palisign evidence verify export.log
-<span class="cm"># OK  chain intact: 19 records verified</span></pre></div>
+    <p>Every decision is appended to a hash-chained evidence log: each record’s hash covers its contents, its sequence number and the previous record’s hash, so editing a record breaks the chain. A chain alone can’t catch someone who rewrites every later hash or cuts the log short, so Palisign also signs the chain head. Save <code class="inline">GET /v1/evidence/head</code> somewhere the log’s writers can’t change, then verify an export against it with our standalone CLI; hand both to an auditor and the dispute is over.</p>
+    <div class="codeblock"><pre>palisign evidence verify export.log --anchor head.json --public-key=&lt;evidence public key&gt;
+<span class="cm"># OK   chain intact: 92 records verified</span>
+<span class="cm"># OK   matches the signed head at record 92</span></pre></div>
 
     <h2>Alerting</h2>
     <p>Register a deny webhook and every enforced deny is POSTed to it with the full verdict, so your team sees exactly what was blocked and why, the moment it happens.</p>

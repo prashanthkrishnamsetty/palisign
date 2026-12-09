@@ -129,8 +129,9 @@ enum EvidenceCmd {
         #[arg(long)]
         anchor: Option<PathBuf>,
         /// The server's evidence public key (base64url). Without it the
-        /// anchor is checked against the key it carries.
-        #[arg(long)]
+        /// anchor is checked against the key it carries. Pass it as
+        /// `--public-key=<key>`: a base64url key may start with "-".
+        #[arg(long, allow_hyphen_values = true)]
         public_key: Option<String>,
     },
 }

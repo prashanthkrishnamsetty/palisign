@@ -42,4 +42,5 @@ PALISIGN_DEMO_API_KEY="$API_KEY" "$BIN" demo --base-url "http://127.0.0.1:$PORT"
 
 echo
 PUBKEY=$(sed -n 's/^evidence public key: //p' "$work/server.log")
-"$BIN" evidence verify evidence.log --anchor evidence-head.json --public-key "$PUBKEY"
+# `=` form: a base64url key can start with "-", which would read as a flag
+"$BIN" evidence verify evidence.log --anchor evidence-head.json --public-key="$PUBKEY"
