@@ -106,6 +106,28 @@ enum Cmd {
         #[command(subcommand)]
         cmd: EvidenceCmd,
     },
+    /// Registry file tools.
+    Registry {
+        #[command(subcommand)]
+        cmd: RegistryCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum RegistryCmd {
+    /// Sign registry files (writes <file>.sig next to each). The server
+    /// requires these when the policy lists registry.signers.
+    Sign {
+        /// Ed25519 signing key file (base64 32-byte seed)
+        #[arg(long)]
+        key: PathBuf,
+        files: Vec<PathBuf>,
+    },
+    /// Print the public key for a signing key file, for registry.signers.
+    PublicKey {
+        #[arg(long)]
+        key: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -148,6 +170,10 @@ async fn main() -> ExitCode {
             if insecure_no_auth && !bind.ip().is_loopback() {
                 return fail(format!("refusing to run without API-key checks on {bind}: --insecure-no-auth needs a loopback bind"));
             }
+            let policy_digest = std::fs::read(&policy).ok().map(|b| {
+                use sha2::Digest;
+                hex::encode(sha2::Sha256::digest(&b))
+            });
             let mut policy = match PolicyConfig::load_unvalidated(&policy) {
                 Ok(p) => p,
                 Err(e) => return fail(e),
@@ -176,6 +202,7 @@ async fn main() -> ExitCode {
             println!("evidence public key: {}", log.public_key());
             let cfg = ServerConfig {
                 policy,
+                policy_digest,
                 registry_dir,
                 registry_state: Some(registry_state),
                 evidence: log,
@@ -183,6 +210,7 @@ async fn main() -> ExitCode {
                 insecure_no_auth,
                 alert_webhook,
                 transport: None,
+                dns: None,
             };
             let (state, warnings) = match server::build_state(cfg) {
                 Ok(s) => s,
@@ -241,6 +269,30 @@ async fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Cmd::Registry { cmd: RegistryCmd::Sign { key, files } } => {
+            let key = match demo::load_signing_key(&key) {
+                Ok(k) => k,
+                Err(e) => return fail(e),
+            };
+            if files.is_empty() {
+                return fail("name at least one registry file to sign");
+            }
+            for f in &files {
+                match palisign::registry::sign_file(f, &key) {
+                    Ok(sig) => println!("signed {} -> {}", f.display(), sig.display()),
+                    Err(e) => return fail(e),
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Cmd::Registry { cmd: RegistryCmd::PublicKey { key } } => match demo::load_signing_key(&key) {
+            Ok(k) => {
+                use base64::Engine;
+                println!("{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(k.verifying_key().as_bytes()));
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        },
         Cmd::Directory { url } => {
             let transport = match SafeHttpsTransport::new(FetchLimits::default()) {
                 Ok(t) => t,

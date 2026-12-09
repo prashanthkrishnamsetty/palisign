@@ -1,11 +1,12 @@
 # Palisign policy: what each kind of caller may do on YOUR endpoints.
 #
-# This is the DEMO policy. It trusts the demo agents and the demo Privacy
-# Pass issuer, whose private keys are committed under demo/keys/. Replace
-# the origins, the issuer and the rules before using it for anything real.
+# This is the DEMO policy. It trusts the demo agents, the demo Privacy
+# Pass issuer and the demo registry signer, whose private keys are
+# committed under demo/keys/. Replace the origins, keys and rules before
+# using it for anything real.
 #
 # mode:
-#   enforce  denies return 403 (or 401 with a challenge)
+#   enforce  denies return 403 (or 401 with a challenge, or 429)
 #   monitor  nothing is blocked; would-be decisions are recorded so you
 #            can see what this policy WOULD do before turning it on.
 #            Start every rollout in monitor mode.
@@ -19,7 +20,9 @@ origins:
   - http://localhost:8400
 
 signatures:
-  max_lifetime_seconds: 86400          # read-only actions (Web Bot Auth: <= 24h)
+  # Reads. A signature without a nonce can be replayed for this long, so
+  # keep it short (Web Bot Auth allows up to 24h; 86400 is the ceiling).
+  max_lifetime_seconds: 300
   sensitive_max_lifetime_seconds: 480  # state-changing actions (Visa TAP / Agent Pay: 8 min)
   clock_skew_seconds: 60
   reject_test_keys: true               # refuse keys published in specs
@@ -32,6 +35,16 @@ signatures:
 # directory (Signature-Agent URL). They land in the verified-unlisted tier.
 discovery:
   enabled: true
+  well_known_only: true             # only /.well-known/http-message-signatures-directory
+  max_new_per_minute: 60            # new directories fetched per minute, all clients
+  max_new_per_client_per_minute: 5  # per client IP
+
+# Every registry file must be signed by one of these keys
+# (`palisign registry sign --key <key> registries/*.json`).
+registry:
+  signers:
+    - name: demo-registry-signer
+      public_key_file: demo/keys/registry-signer.pub
 
 # Human attestation without CAPTCHAs: Privacy Pass (RFC 9577/9578).
 humans:
@@ -42,8 +55,11 @@ humans:
         token_key_file: demo/keys/pp-issuer.pub
 
 defaults:
-  min_registries: 1          # listed agents must be active in at least this many registries
-  rate_limit_per_minute: 60  # per verified identity, or per client IP when unverified
+  min_registries: 1               # listed agents must be active in at least this many registries
+  rate_limit_per_minute: 60       # per verified identity, or per client IP when unverified
+  ingress_rate_limit_per_minute: 600  # per client IP, before any verification work
+  # Read-only actions. Any other action, and any POST/PUT/PATCH/DELETE,
+  # gets the strict signature rules whatever the action is called.
   read_only_actions: [read_catalog, verify]
   # Unsigned traffic that looks automated (bot User-Agents, HTTP
   # libraries, impersonation, failed signatures): deny | read_only
@@ -55,7 +71,7 @@ defaults:
   verified_unknown_agents: read_only
   # Signed agents verified only through their own key directory:
   unlisted_agents: read_only
-  # Registered crawlers verified by published IP ranges:
+  # Registered crawlers verified by published IP ranges or reverse DNS:
   ip_verified_bots: read_only
   # Clients that presented a valid Privacy Pass token:
   attested_humans:
@@ -63,9 +79,12 @@ defaults:
     max_order_usd: 200
     daily_cap_usd: 500
 
-# Rules by verified operator (the company behind the agent).
+# Rules by verified operator (the company behind the agent). `domain`
+# binds the rule to the operator's own key directories, so a registry
+# entry that merely reuses the operator's name does not get its rule.
 operators:
   acme-shopping-ai:
+    domain: agents.palisign.example
     allow_actions: [create_order, read_catalog, verify]
     max_order_usd: 1000
     daily_cap_usd: 5000
@@ -74,6 +93,7 @@ operators:
 # Rules by individual agent id. These override operator rules.
 agents:
   shopbot:
+    domain: shopbot.agents.palisign.example
     allow_actions: [create_order, read_catalog, verify]
     max_order_usd: 500
     daily_cap_usd: 800

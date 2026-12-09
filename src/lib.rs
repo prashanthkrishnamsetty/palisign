@@ -17,6 +17,7 @@ pub mod jwk;
 pub mod net;
 pub mod policy;
 pub mod privacypass;
+pub mod rdns;
 pub mod registry;
 pub mod server;
 pub mod state;

@@ -129,6 +129,30 @@ pub fn keygen(base: &Path, force: bool) -> Result<Vec<String>, String> {
         write_new(&pk_path, &B64URL_PAD.encode(spki.as_bytes()), true)?;
         log.push(format!("wrote {} and {}", sk_path.display(), pk_path.display()));
     }
+
+    // Registry signer: the demo policy only trusts registry files it signed.
+    let rs_path = keys_dir.join("registry-signer.key");
+    let signer = if rs_path.exists() && !force {
+        load_signing_key(&rs_path)?
+    } else {
+        let k = SigningKey::generate(&mut rand_core::OsRng);
+        write_new(&rs_path, &B64.encode(k.to_bytes()), true)?;
+        log.push(format!("wrote {}", rs_path.display()));
+        k
+    };
+    let pub_path = keys_dir.join("registry-signer.pub");
+    fs::write(&pub_path, B64URL.encode(signer.verifying_key().as_bytes()) + "\n").map_err(|e| e.to_string())?;
+    let mut files: Vec<PathBuf> = fs::read_dir(&reg_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json" || x == "txt"))
+        .collect();
+    files.sort();
+    for f in files {
+        let sig = crate::registry::sign_file(&f, &signer)?;
+        log.push(format!("signed {}", sig.display()));
+    }
     Ok(log)
 }
 
@@ -223,7 +247,10 @@ pub struct Demo {
 
 pub struct Reply {
     pub status: u16,
+    /// The full verdict (fetched with the admin key for direct requests).
     pub verdict: Value,
+    /// What the client itself received.
+    pub public: Value,
     pub headers: reqwest::header::HeaderMap,
 }
 
@@ -279,14 +306,23 @@ impl Demo {
         if !body.is_empty() {
             rb = rb.body(body.to_vec());
         }
-        Self::reply(rb.send().await.expect("server reachable")).await
+        let mut r = Self::reply(rb.send().await.expect("server reachable")).await;
+        // The client only gets the short public answer. Look up the full
+        // verdict by evidence id, the way support or an operator would.
+        if let (Some(id), Some(_)) = (r.public["evidence_id"].as_str(), &self.api_key) {
+            let full = self.admin_get(&format!("/v1/decisions/{id}")).await;
+            if full.status == 200 {
+                r.verdict = full.verdict;
+            }
+        }
+        r
     }
 
     async fn reply(resp: reqwest::Response) -> Reply {
         let status = resp.status().as_u16();
         let headers = resp.headers().clone();
-        let verdict = resp.json::<Value>().await.unwrap_or(Value::Null);
-        Reply { status, verdict, headers }
+        let body = resp.json::<Value>().await.unwrap_or(Value::Null);
+        Reply { status, verdict: body.clone(), public: body, headers }
     }
 
     /// Forward a request through the authenticated decision API, the way
@@ -338,6 +374,14 @@ fn line(r: &Reply) -> String {
 fn show(title: &str, r: &Reply) {
     println!("\n=== {title}");
     println!("    {}", line(r));
+    let p = &r.verdict["public"];
+    if p.is_object() && r.verdict["decision"] == "deny" {
+        let mut body = p["body"].clone();
+        if let Some(id) = body["evidence_id"].as_str() {
+            body["evidence_id"] = json!(format!("{}...", &id[..12.min(id.len())]));
+        }
+        println!("    the client is told: HTTP {} {body}", p["status"]);
+    }
     if let Some(id) = r.verdict["agent"]["id"].as_str() {
         println!("    agent={id}  operator={}", r.verdict["agent"]["operator"].as_str().unwrap_or("-"));
     }
@@ -483,8 +527,23 @@ pub async fn run(demo: &Demo) -> Result<(), String> {
         .await,
     );
 
+    println!("\n--- Second review: the blocking fixes");
+    let (req, body) = d.build(Some("shopbot"), "POST", "/api/orders", 10.0, &weak);
+    show("19. A POST the integration mislabels as read_catalog, signed over @authority only", &d.envelope(&req, &body, "read_catalog", None, None).await);
+
+    let (req, body) = d.build(Some("newbot"), "GET", "/api/catalog", 0.0, &no_nonce);
+    let replayed = d.envelope(&req, &body, "read_catalog", Some("203.0.113.50"), None).await;
+    show("20. A nonce-less catalog signature replayed from someone else's IP", &replayed);
+    println!("    rate_key={} (the agent's own bucket is untouched)", replayed.verdict["policy"]["rate_key"].as_str().unwrap_or("?"));
+
+    let req = d.parts("GET", "/api/catalog", vec![("user-agent".into(), GOOGLEBOT.into())]);
+    show(
+        "21. Googlebot over IPv6 from 2001:4860:4801:10::1 (in Google's full list)",
+        &d.envelope(&req, &[], "read_catalog", Some("2001:4860:4801:10::1"), None).await,
+    );
+
     let head = d.admin_get("/v1/evidence/head").await;
-    println!("\n=== 19. Signed evidence head (store it outside this machine)");
+    println!("\n=== 22. Signed evidence head (store it outside this machine)");
     println!("    seq={}  hash={}", head.verdict["seq"], head.verdict["hash"].as_str().unwrap_or("?"));
     fs::write("evidence-head.json", serde_json::to_string_pretty(&head.verdict).unwrap()).map_err(|e| e.to_string())?;
     println!("    wrote evidence-head.json");

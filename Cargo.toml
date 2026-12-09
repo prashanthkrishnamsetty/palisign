@@ -33,6 +33,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 sfv = "0.10"
 url = "2"
 percent-encoding = "2"
+dns-lookup = "4"
 ipnet = "2"
 subtle = "2"
 clap = { version = "4", features = ["derive", "env"] }

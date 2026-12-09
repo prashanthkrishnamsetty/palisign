@@ -5,29 +5,36 @@
 //!   operator-rule       verified agent whose registry operator has a rule
 //!   verified-default    verified, registry-listed, no rule
 //!   verified-unlisted   verified through its own key directory only
-//!   ip-verified         registered crawler verified by IP range
+//!   ip-verified         registered crawler verified by IP range or reverse DNS
 //!   human-attested      valid Privacy Pass token (if attested_humans is set)
 //!   revoked             genuine signature from a revoked agent or key
 //!   unsigned-default    automated-looking or failed-verification traffic
 //!   unclassified-default  everything else (possibly human, not proven)
 //!
-//! Rate limits and spend are keyed by the VERIFIED identity only. An
-//! unverified request is keyed by client IP (or a shared anonymous
-//! bucket), never by a name it merely claims, so nobody can exhaust a
-//! named agent's limits by sending requests in its name.
-
-use std::net::IpAddr;
+//! Rate limits are keyed by what was VERIFIED, never by a name a request
+//! merely claims:
+//!   - a nonce'd signature from a listed agent: the agent
+//!   - a signature without a nonce: (agent, client), because anyone who
+//!     captured it can replay it until it expires
+//!   - everything else: the client IP, or a shared anonymous bucket
+//!
+//! Keys an attacker can mint (client IPs, unlisted agents, replayable
+//! signatures) live in a separate limiter from registered agents, so
+//! filling one cannot lock out the other.
 
 use serde_json::{json, Value};
 
 use crate::classify::Classification;
 use crate::config::{PolicyConfig, Rule, Stance};
 use crate::state::{RateLimiter, Reservation, SpendLedger};
-use crate::verifier::{SigState, Verification};
+use crate::verifier::{SigState, Verification, VerifiedAgent};
 
 pub struct PolicyEngine {
     pub cfg: PolicyConfig,
-    pub limiter: RateLimiter,
+    /// Registered agents: bounded by the registry's size.
+    listed: RateLimiter,
+    /// Client IPs, unlisted agents, replayable signatures.
+    open: RateLimiter,
     pub ledger: SpendLedger,
 }
 
@@ -36,30 +43,49 @@ pub struct Evaluation {
     pub tier: &'static str,
     pub checks: Vec<Value>,
     pub reasons: Vec<String>,
-    pub identity_key: String,
+    pub rate_key: String,
+    /// Who spend is counted against: the verified identity, regardless of
+    /// which rate bucket the request landed in.
+    pub spend_key: String,
     pub reservation: Option<Reservation>,
+    /// Why a rule did not apply, for operators reading the verdict.
+    pub notes: Vec<String>,
+    pub rate_limited: bool,
 }
 
-pub fn identity_key(v: &Verification, c: &Classification, client_ip: Option<IpAddr>) -> String {
-    if v.is_valid() {
-        if let Some(a) = &v.agent {
-            return format!("agent:{}", a.id);
-        }
+pub struct Keys {
+    pub rate: String,
+    pub spend: String,
+    /// Use the registered-agent limiter.
+    pub listed: bool,
+}
+
+pub fn keys(v: &Verification, c: &Classification, client: Option<&str>) -> Keys {
+    if let Some(a) = v.agent.as_ref().filter(|_| v.is_valid()) {
+        let base = format!("agent:{}", a.id);
+        return if v.nonce {
+            Keys { rate: base.clone(), spend: base, listed: a.listed }
+        } else {
+            Keys { rate: format!("{base}|replayable|{}", client.unwrap_or("any-client")), spend: base, listed: false }
+        };
     }
     if c.kind == "ip_verified_bot" {
         if let Some(id) = &c.identity {
-            return format!("agent:{id}");
+            let base = format!("agent:{id}");
+            return Keys { rate: base.clone(), spend: base, listed: true };
         }
     }
-    match client_ip {
-        Some(ip) => format!("ip:{ip}"),
-        None => "anonymous".into(),
-    }
+    let k = client.unwrap_or("anonymous").to_string();
+    Keys { rate: k.clone(), spend: k, listed: false }
+}
+
+fn directory_host(agent: &VerifiedAgent) -> Option<String> {
+    agent.directory.as_deref().and_then(|d| url::Url::parse(d).ok()).and_then(|u| u.host_str().map(str::to_string))
 }
 
 impl PolicyEngine {
     pub fn new(cfg: PolicyConfig) -> Self {
-        PolicyEngine { cfg, limiter: RateLimiter::new(100_000), ledger: SpendLedger::default() }
+        PolicyEngine { cfg, listed: RateLimiter::new(100_000), open: RateLimiter::new(200_000), ledger: SpendLedger::default() }
     }
 
     fn read_only(&self) -> Rule {
@@ -73,7 +99,7 @@ impl PolicyEngine {
         }
     }
 
-    fn resolve(&self, v: &Verification, c: &Classification) -> (&'static str, Option<Rule>) {
+    fn resolve(&self, v: &Verification, c: &Classification, notes: &mut Vec<String>) -> (&'static str, Option<Rule>) {
         let d = &self.cfg.defaults;
         if v.is_valid() {
             let agent = v.agent.as_ref().expect("valid has agent");
@@ -81,11 +107,29 @@ impl PolicyEngine {
                 // the signature is genuine, which is exactly the problem
                 return ("revoked", None);
             }
+            let host = directory_host(agent);
             if let Some(rule) = self.cfg.agents.get(&agent.id) {
-                return ("agent-rule", Some(rule.clone()));
+                if rule.domain_matches(host.as_deref()) {
+                    return ("agent-rule", Some(rule.clone()));
+                }
+                notes.push(format!(
+                    "agent rule for {} not applied: it requires domain {}, key directory is on {}",
+                    agent.id,
+                    rule.domain.as_deref().unwrap_or("?"),
+                    host.as_deref().unwrap_or("no domain")
+                ));
             }
-            if let Some(rule) = agent.operator.as_ref().and_then(|op| self.cfg.operators.get(op)) {
-                return ("operator-rule", Some(rule.clone()));
+            if let Some(op) = &agent.operator {
+                if let Some(rule) = self.cfg.operators.get(op) {
+                    if rule.domain_matches(host.as_deref()) {
+                        return ("operator-rule", Some(rule.clone()));
+                    }
+                    notes.push(format!(
+                        "operator rule for {op} not applied: it requires domain {}, key directory is on {}",
+                        rule.domain.as_deref().unwrap_or("?"),
+                        host.as_deref().unwrap_or("no domain")
+                    ));
+                }
             }
             return if agent.listed {
                 ("verified-default", self.stance(d.verified_unknown_agents))
@@ -111,25 +155,26 @@ impl PolicyEngine {
         ("unclassified-default", self.stance(self.cfg.unclassified_stance()))
     }
 
-    pub fn evaluate(&self, v: &Verification, c: &Classification, action: &str, amount: f64, client_ip: Option<IpAddr>) -> Evaluation {
+    pub fn evaluate(&self, v: &Verification, c: &Classification, action: &str, amount: f64, client: Option<&str>) -> Evaluation {
         let d = &self.cfg.defaults;
         let mut checks: Vec<Value> = Vec::new();
         let mut check = |name: &str, passed: bool, detail: String| {
             checks.push(json!({"check": name, "passed": passed, "detail": detail}));
         };
-
-        let (tier, rule) = self.resolve(v, c);
-        let key = identity_key(v, c, client_ip);
+        let mut notes = Vec::new();
+        let (tier, rule) = self.resolve(v, c, &mut notes);
+        let k = keys(v, c, client);
 
         let limit = rule.as_ref().and_then(|r| r.rate_limit_per_minute).unwrap_or(d.rate_limit_per_minute);
-        let (within, hits) = self.limiter.hit(&key, limit);
+        let limiter = if k.listed { &self.listed } else { &self.open };
+        let (within, hits) = limiter.hit(&k.rate, limit);
         check(
             "rate_limit",
             within,
             if hits == usize::MAX {
                 "rate limiter is tracking too many callers; refusing new ones".into()
             } else {
-                format!("{hits} requests in window for {key} (limit {limit}/min)")
+                format!("{hits} requests in window for {} (limit {limit}/min)", k.rate)
             },
         );
 
@@ -159,7 +204,7 @@ impl PolicyEngine {
             check("within_order_cap", amount <= rule.max_order_usd, format!("amount ${amount:.2} vs per-order cap ${:.2}", rule.max_order_usd));
             if let Some(cap) = rule.daily_cap_usd {
                 if amount > 0.0 {
-                    match self.ledger.try_reserve(&key, amount, cap) {
+                    match self.ledger.try_reserve(&k.spend, amount, cap) {
                         Ok((r, spent)) => {
                             reservation = Some(r);
                             check("within_daily_cap", true, format!("${spent:.2} spent today + ${amount:.2} vs daily cap ${cap:.2}"));
@@ -172,6 +217,6 @@ impl PolicyEngine {
 
         let reasons: Vec<String> = checks.iter().filter(|c| c["passed"] == false).filter_map(|c| c["detail"].as_str().map(str::to_string)).collect();
         let decision = if reasons.is_empty() { "allow" } else { "deny" };
-        Evaluation { decision, tier, checks, reasons, identity_key: key, reservation }
+        Evaluation { decision, tier, checks, reasons, rate_key: k.rate, spend_key: k.spend, reservation, notes, rate_limited: !within }
     }
 }
