@@ -115,6 +115,15 @@ impl DirectoryCache {
         }
     }
 
+    /// Whether resolving this URL right now would be answered from cache
+    /// (fresh keys, or a recent failure), i.e. would not cost a fetch.
+    pub fn answers_from_cache(&self, signature_agent: &str) -> bool {
+        match normalize_signature_agent(signature_agent) {
+            Ok((_, ident)) => self.cached(&ident, Instant::now()).is_some(),
+            Err(_) => true, // rejected without a fetch
+        }
+    }
+
     /// What we would answer without touching the network, if anything.
     fn cached(&self, ident: &str, now: Instant) -> Option<Resolution> {
         let entries = self.entries.lock().unwrap();

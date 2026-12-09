@@ -180,6 +180,23 @@ pub struct ClassifyInput<'a> {
     pub edge: Option<&'a EdgeSignals>,
     pub human: &'a HumanProof,
     pub snapshot: &'a Snapshot,
+    /// A registered crawler this client IP was confirmed as by
+    /// forward-confirmed reverse DNS: (agent id, host name).
+    pub dns_verified: Option<(String, String)>,
+}
+
+/// The registered crawler a User-Agent claims whose identity can be
+/// checked by reverse DNS, when its IP ranges did not already match.
+pub fn reverse_dns_candidate(snapshot: &Snapshot, ua: &str, ip: IpAddr) -> Option<(String, Vec<String>)> {
+    let ip_hits = snapshot.by_ip(ip);
+    if ip_hits.iter().any(|h| h.agent.matches_user_agent(ua)) {
+        return None;
+    }
+    snapshot
+        .by_user_agent(ua)
+        .into_iter()
+        .find(|h| h.agent.record.status == Status::Active && !h.agent.record.reverse_dns.is_empty())
+        .map(|h| (h.agent.id().to_string(), h.agent.record.reverse_dns.clone()))
 }
 
 pub fn classify(input: &ClassifyInput) -> Classification {
@@ -244,6 +261,33 @@ pub fn classify(input: &ClassifyInput) -> Classification {
                 confidence: "high",
                 acting_for_human: trigger.as_deref().map(|t| t == "fetcher"),
                 identity: Some(h.agent.id().to_string()),
+                claimed_agent: claimed,
+                signals,
+            };
+        }
+    }
+
+    // 2b. forward-confirmed reverse DNS, for crawlers outside their listed ranges
+    if let Some((id, host)) = &input.dns_verified {
+        if let Some(h) = input.snapshot.by_id(id).into_iter().find(|h| h.agent.record.status == Status::Active) {
+            let revoked = input.snapshot.statuses(Some(id), None, None).1;
+            push(
+                "reverse_dns",
+                "bot",
+                "high",
+                format!(
+                    "{} forward-confirms to {host}{}",
+                    input.client_ip.map(|i| i.to_string()).unwrap_or_default(),
+                    if revoked { ", but that agent is revoked" } else { "" }
+                ),
+            );
+            let trigger = h.agent.meta().and_then(|m| m.trigger.clone());
+            return Classification {
+                class: "bot",
+                kind: if revoked { "revoked_agent" } else { "ip_verified_bot" },
+                confidence: "high",
+                acting_for_human: if revoked { None } else { trigger.as_deref().map(|t| t == "fetcher") },
+                identity: Some(id.clone()),
                 claimed_agent: claimed,
                 signals,
             };
@@ -401,7 +445,7 @@ mod tests {
                 .to_string(),
         )
         .unwrap();
-        let (r, _) = Registry::load(d.path(), None).unwrap();
+        let (r, _) = Registry::load(d.path(), crate::registry::LoadOptions::default()).unwrap();
         (d, r)
     }
 
@@ -410,7 +454,15 @@ mod tests {
         let snap = reg.snapshot();
         let req = RequestParts::from_target_uri("GET", "https://shop.example/", headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()).unwrap();
         let v = unsigned();
-        classify(&ClassifyInput { req: &req, verification: &v, client_ip: ip.map(|s| s.parse().unwrap()), edge: edge.as_ref(), human: &human, snapshot: &snap })
+        classify(&ClassifyInput {
+            req: &req,
+            verification: &v,
+            client_ip: ip.map(|s| s.parse().unwrap()),
+            edge: edge.as_ref(),
+            human: &human,
+            snapshot: &snap,
+            dns_verified: None,
+        })
     }
 
     const BROWSER_HEADERS: [(&str, &str); 4] =

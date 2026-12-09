@@ -33,12 +33,22 @@ PALISIGN_ORIGINS="http://127.0.0.1:$PORT,http://localhost:$PORT" \
   "$BIN" serve --bind "127.0.0.1:$PORT" > "$work/server.log" 2>&1 &
 SERVER_PID=$!
 
+healthy=
 for _ in $(seq 1 50); do
-  curl -s "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
+  if curl -s "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then healthy=1; break; fi
   sleep 0.2
 done
+if [ -z "$healthy" ]; then
+  echo "server did not start; its output:" >&2
+  cat "$work/server.log" >&2
+  exit 1
+fi
 
-PALISIGN_DEMO_API_KEY="$API_KEY" "$BIN" demo --base-url "http://127.0.0.1:$PORT"
+if ! PALISIGN_DEMO_API_KEY="$API_KEY" "$BIN" demo --base-url "http://127.0.0.1:$PORT"; then
+  echo "demo failed; server output:" >&2
+  tail -20 "$work/server.log" >&2
+  exit 1
+fi
 
 echo
 PUBKEY=$(sed -n 's/^evidence public key: //p' "$work/server.log")

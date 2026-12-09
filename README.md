@@ -40,7 +40,7 @@ Strongest evidence wins:
 | # | Evidence | Result | Strength |
 |---|---|---|---|
 | 1 | RFC 9421 signature in the Web Bot Auth, Visa TAP or Mastercard Agent Pay profile | `bot / signed_agent`, with `acting_for_human` for user-initiated (`fetcher`) agents and payment-network tags | verified |
-| 2 | Client IP inside a registered crawler's published ranges, User-Agent matching its card | `bot / ip_verified_bot` (how Cloudflare verifies Googlebot) | high |
+| 2 | Client IP inside a registered crawler's published ranges, or forward-confirmed reverse DNS under its domain (e.g. `googlebot.com`), with a matching User-Agent | `bot / ip_verified_bot` (how Cloudflare and Google verify Googlebot) | high |
 | 3 | Your edge's verified-bot flag, forwarded by an authenticated caller | `bot / edge_verified_bot` | high |
 | 4 | Privacy Pass token (RFC 9577/9578, e.g. Private Access Tokens) | `human / attested_human`, without a CAPTCHA and without identifying the person | high |
 | 5 | Failed signature, HTTP-library or bot User-Agent, User-Agent claiming a registered agent it could not be verified as | `bot / failed_signature`, `automation_tool`, `declared_bot`, `impersonation_suspected` | high |
@@ -60,20 +60,42 @@ Each file in `registries/` is one source:
 - `*.json`: Palisign registry with `accepted_tags` and agents. An agent entry
   has an `id`, `status` (`active`, `pending`, `revoked`), `operator`,
   `category`, and one or more ways to prove itself: `signature_agent` (its key
-  directory URL), pinned `jwks`, or `ip_ranges`. An optional `card` carries
-  Signature Agent Card metadata (`expected-user-agent`, `trigger`, `purpose`).
+  directory URL), pinned `jwks`, `ip_ranges`, or `reverse_dns` domain
+  suffixes. An optional `card` carries Signature Agent Card metadata
+  (`expected-user-agent`, `trigger`, `purpose`).
 - `*.txt`: the draft's plain format, one key-directory `https://` URL or
   `data:` inline card per line.
 
+Registry files decide who is trusted, so they are signed. With
+`registry.signers` in the policy, every file needs a `<file>.sig` from one of
+those keys (`palisign registry sign --key <key> registries/*.json`) or the
+server refuses to start. The writable registry is signed by the server's own
+evidence key, and an edit made outside Palisign stops it loading.
+
 Agents nobody lists can still be verified through their own key directory
-(`discovery.enabled`); they get the `verified-unlisted` tier. Directory fetches
-follow the Web Bot Auth draft: HTTPS only, no redirects or proxies, 64 KiB and
-3 s limits, public addresses only (checked at DNS resolution), cache per
-`Cache-Control`, failures never evict cached keys, five-minute negative cache.
+(`discovery.enabled`); they get the `verified-unlisted` tier. Discovery is
+bounded because anyone can mint such an agent:
+- only the well-known path is fetched;
+- a client may trigger 5 new fetches a minute, and everyone together 60;
+- unlisted agents keep their nonces and rate counters apart from registered
+  agents, so a flood of them cannot lock registered agents out.
+
+Directory fetches follow the Web Bot Auth draft: HTTPS only, no redirects or
+proxies, 64 KiB and 3 s limits, public addresses only (checked at DNS
+resolution), cache per `Cache-Control`, failures never evict cached keys,
+five-minute negative cache.
+
+`registries/crawlers.json` holds Google's complete published crawler list
+(IPv4 and IPv6). A Googlebot outside it is still recognized by
+forward-confirmed reverse DNS: its IP must resolve to a `googlebot.com`,
+`google.com` or `googleusercontent.com` name that resolves back to the same
+IP. A forged PTR record alone is not enough.
 
 Revocation is Palisign's addition: revoking an entry revokes its id, its
 directory URL and every key it lists, in every source. The admin API adds
-agents to a writable `local` source (`registry-state.json`):
+agents to a writable `local` source (`registry-state.json`). Every change is
+written to the evidence log with the API key's name, and a submission may not
+reuse an id that a signed source already defines:
 
 ```bash
 # submit: Palisign fetches the directory, checks the keys, lists it as pending
@@ -105,9 +127,21 @@ Forward the signature fields, `content-digest`, `user-agent`, `accept-language`,
 `sec-fetch-*`, `sec-ch-ua*`, and `authorization` only when it is a
 `PrivateToken`. Never forward cookies or your own auth headers. `url` must be
 the absolute URL your app received, query included, and its origin must be in
-the policy's `origins`. When the verdict is a deny, `challenges` carries an
-`Accept-Signature` value for agents and a `WWW-Authenticate: PrivateToken`
-challenge for possible humans; return them with a 403 / 401.
+the policy's `origins`. If you pass `amount_usd` and the body also states one,
+they must match.
+
+The verdict is for you, not for the client. Send the client only
+`verdict.public`: its `status`, `body` (`decision`, a coarse `reason` such as
+`not_permitted` or `signature_rejected`, and the `evidence_id`) and `headers`
+(`Accept-Signature` for agents, a `WWW-Authenticate: PrivateToken` challenge
+for possible humans, `Retry-After` on 429). Caps, spend, registries and rules
+never leave your side. Look a decision up later with
+`GET /v1/decisions/{evidence_id}`.
+
+What counts as state-changing is the `action` you name **or** the HTTP
+method: a POST, PUT, PATCH or DELETE always gets the strict signature rules
+(8-minute lifetime, nonce, method, path, query and body digest covered), even
+if it is labelled as a read.
 
 ## Quickstart
 
@@ -137,8 +171,10 @@ The demo policy's `origins` assume port 8400. On another host port, set
 the writable registry live in the `/data` volume.
 
 Other commands: `palisign sign` prints Web Bot Auth headers for a curl request,
-`palisign directory <url>` fetches and lists a key directory, `palisign keygen`
-regenerates the demo keys and registries.
+`palisign directory <url>` fetches and lists a key directory,
+`palisign registry sign` / `registry public-key` sign registry files and print
+the key to trust, and `palisign keygen` regenerates the demo keys and
+registries and signs them.
 
 ## What the demo shows
 
@@ -156,11 +192,16 @@ regenerates the demo keys and registries.
 | 12 | Order signed over `@authority` only | DENY (must cover method, path, query, digest) |
 | 13 | Query string added after signing | DENY (signature does not verify) |
 | 14 | Browser orders, gets a Privacy Pass challenge, retries with a token, reuses it | 401, ALLOW (`human-attested`), 401 |
-| 15 | 61 unsigned requests claiming `newbot`, then the real `newbot` | impostors rate-limited by IP, real agent ALLOW |
+| 15 | 61 unsigned requests claiming `newbot`, then the real `newbot` | impostors get 429 on their IP's bucket, real agent ALLOW |
 | 16 | `shopbot`'s signature for another site relayed here | DENY (origin not served) |
 | 17 | Googlebot User-Agent from Google's range, then from elsewhere | ALLOW `ip_verified_bot`, DENY `impersonation_suspected` |
 | 18 | Browser-looking request the edge scored 4 | DENY `edge_scored_bot` |
-| 19 | Signed evidence head saved; log verified against it | OK |
+| 19 | A POST mislabelled `read_catalog`, signed over `@authority` only | DENY (the method makes it state-changing) |
+| 20 | A nonce-less read replayed from another IP | its own rate bucket, the agent's untouched |
+| 21 | Googlebot over IPv6 from Google's list | ALLOW `ip_verified_bot` |
+| 22 | Signed evidence head saved; log verified against it | OK |
+
+Every deny also shows the short answer the client actually receives.
 
 ## Configuration
 
@@ -171,12 +212,17 @@ keys are rejected. The main settings:
 |---|---|---|
 | `mode` | `enforce` | `monitor` records would-be decisions and blocks nothing |
 | `origins` | required | `scheme://host[:port]` this deployment serves; other authorities are rejected |
+| `signatures.max_lifetime_seconds` | 300 | longest signature window for reads (nonce-less ones replay for this long) |
 | `signatures.sensitive_max_lifetime_seconds` | 480 | longest signature window for state-changing actions |
 | `signatures.require_request_binding` | true | state-changing actions need `@method @path @query` + `content-digest` |
-| `discovery.enabled` | true | verify unlisted agents through their key directory |
+| `discovery.enabled` / `well_known_only` | true / true | verify unlisted agents through their key directory, at the well-known path only |
+| `discovery.max_new_per_minute` / `max_new_per_client_per_minute` | 60 / 5 | new directory fetches allowed |
+| `registry.signers` | none | keys that must sign every registry file |
 | `humans.privacy_pass.issuers` | none | Privacy Pass issuers you trust |
+| `defaults.ingress_rate_limit_per_minute` | 600 | per client IP, before any verification; excess gets 429 |
 | `defaults.unsigned_agents` / `unclassified` | deny / = unsigned | stance for automated-looking / unclassified unsigned traffic |
 | `defaults.attested_humans` | none | rule for Privacy Pass-attested clients |
+| `agents.<id>.domain`, `operators.<name>.domain` | none | apply the rule only when the agent's key directory is on this domain |
 
 Server environment variables (or `palisign serve --help`):
 
@@ -205,14 +251,23 @@ palisign evidence verify evidence.log --anchor head.json --public-key=<key print
 
 That detects rewrites and truncation of everything up to the anchored head.
 
+The log also records what the server trusted: a `startup` record with the
+policy's and every registry file's SHA-256, and a `registry_change` record
+(who, what, previous status) for every submission, approval and revocation.
+Records that carry spend are written with `fsync`, and daily caps are rebuilt
+from the log at startup, so a restart or crash does not reset them. Signatures
+with a nonce that were created before the server started are refused, because
+the in-memory replay store could not have seen their nonces.
+
 ## API
 
 | Route | Auth | Purpose |
 |---|---|---|
 | `GET /health` | none | liveness |
-| `POST /verify` | none | verify this request as received (agent self-check) |
-| `POST /api/orders`, `GET /api/catalog` | none | demo protected endpoints |
+| `POST /verify` | none | signature self-check for agents: what was verified, nothing about policy |
+| `POST /api/orders`, `GET /api/catalog` | none | demo protected endpoints (clients get the short answer) |
 | `POST /v1/decisions` | `decide` | decide on a forwarded request |
+| `GET /v1/decisions/{evidence_id}` | `admin` | full verdict of one of the last 10,000 decisions |
 | `GET /stats` | `admin` | counters since startup |
 | `GET, POST /v1/registry/agents`, `GET /v1/registry/agents/{id}`, `POST /v1/registry/agents/{id}/status` | `admin` | registry |
 | `GET /v1/registry.txt` | `admin` | export in the draft's text format |
@@ -222,7 +277,8 @@ That detects rewrites and truncation of everything up to the anchored head.
 
 - `src/httpsig.rs`: RFC 9421 parsing, signature base, Ed25519, Content-Digest
 - `src/verifier.rs`: profiles, freshness, coverage rules, key resolution, replay
-- `src/registry.rs`, `src/directory.rs`, `src/net.rs`: registry sources, key-directory cache, SSRF-guarded fetches
+- `src/registry.rs`, `src/directory.rs`, `src/net.rs`: signed registry sources, key-directory cache, SSRF-guarded fetches
+- `src/rdns.rs`: forward-confirmed reverse DNS for crawlers
 - `src/classify.rs`, `src/privacypass.rs`: bot / human / unknown
 - `src/policy.rs`, `src/state.rs`: tiers, checks, rate limits, spend
 - `src/evidence.rs`, `src/auth.rs`, `src/server.rs`, `src/main.rs`
@@ -239,7 +295,9 @@ cargo test            # unit tests (RFC 9421, Web Bot Auth and RFC 9578 vectors)
 ## Roadmap
 
 - Directory response signatures (Web Bot Auth Appendix B domain binding)
-- Fetching `ips_uri` lists and Signature Agent Cards by URL
+- Fetching `ips_uri` lists and Signature Agent Cards by URL, on a schedule
+- Trusted-proxy handling (`Forwarded` / `X-Forwarded-For`) for direct endpoints behind a CDN
+- Evidence log rotation and automatic off-box anchoring of signed heads
 - Live Visa TAP / Mastercard Agent Pay key-store connectors
 - Shared state (Redis) for nonces, rate limits and spend across nodes
 - Middleware for common frameworks, and an MCP server so agents can pre-check
