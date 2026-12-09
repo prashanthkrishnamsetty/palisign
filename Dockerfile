@@ -16,8 +16,10 @@ WORKDIR /app
 COPY --from=build /src/target/release/palisign /usr/local/bin/palisign
 COPY policies/ policies/
 COPY registries/ registries/
-# the demo policy trusts this demo Privacy Pass issuer; replace it for real use
+# the demo policy trusts this demo Privacy Pass issuer and registry signer;
+# replace both for real use
 COPY demo/keys/pp-issuer.pub demo/keys/pp-issuer.pub
+COPY demo/keys/registry-signer.pub demo/keys/registry-signer.pub
 
 # 0.0.0.0 is the container's own interface. Publish it to loopback only:
 #   docker run -p 127.0.0.1:8400:8400 ...

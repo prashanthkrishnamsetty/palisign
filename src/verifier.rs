@@ -20,11 +20,11 @@ use serde_json::{json, Value};
 use sfv::{BareItem, ListEntry, Parser};
 
 use crate::config::{Origin, PolicyConfig};
-use crate::directory::{normalize_signature_agent, DirectoryCache, Resolution};
+use crate::directory::{normalize_signature_agent, DirectoryCache, Resolution, WELL_KNOWN_PATH};
 use crate::httpsig::{check_content_digest, parse_signatures, signature_base, verify_ed25519, RequestParts, SignatureCandidate};
 use crate::jwk::{Ed25519Jwk, KNOWN_TEST_KEY_THUMBPRINTS};
 use crate::registry::{Hit, Registry, Status, TAG_AGENT_BROWSER, TAG_AGENT_PAYER, TAG_WEB_BOT_AUTH};
-use crate::state::{NonceOutcome, NonceStore};
+use crate::state::{Budget, NonceOutcome, NonceStores, RateLimiter};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SigState {
@@ -136,11 +136,17 @@ pub struct VerifierSettings {
     pub reject_test_keys: bool,
     pub require_request_binding: bool,
     pub discovery: bool,
+    pub discovery_well_known_only: bool,
+    pub discovery_global_per_minute: u32,
+    pub discovery_client_per_minute: u32,
     pub origins: Vec<Origin>,
+    /// Unix time this process started. Nonce'd signatures created earlier
+    /// are refused: the nonce store did not exist when they were made.
+    pub started_at: i64,
 }
 
 impl VerifierSettings {
-    pub fn from_policy(p: &PolicyConfig) -> Self {
+    pub fn from_policy(p: &PolicyConfig, started_at: i64) -> Self {
         VerifierSettings {
             max_lifetime: p.signatures.max_lifetime_seconds,
             sensitive_max_lifetime: p.signatures.sensitive_max_lifetime_seconds,
@@ -148,7 +154,11 @@ impl VerifierSettings {
             reject_test_keys: p.signatures.reject_test_keys,
             require_request_binding: p.signatures.require_request_binding,
             discovery: p.discovery.enabled,
+            discovery_well_known_only: p.discovery.well_known_only,
+            discovery_global_per_minute: p.discovery.max_new_per_minute,
+            discovery_client_per_minute: p.discovery.max_new_per_client_per_minute,
             origins: p.parsed_origins(),
+            started_at,
         }
     }
 }
@@ -157,7 +167,24 @@ pub struct Verifier {
     pub settings: VerifierSettings,
     pub registry: Arc<Registry>,
     pub directories: Arc<DirectoryCache>,
-    pub nonces: Arc<NonceStore>,
+    pub nonces: Arc<NonceStores>,
+    /// New directory fetches for unlisted agents, all clients together.
+    pub discovery_budget: Budget,
+    /// New directory fetches per client.
+    pub discovery_per_client: RateLimiter,
+}
+
+impl Verifier {
+    pub fn new(settings: VerifierSettings, registry: Arc<Registry>, directories: Arc<DirectoryCache>, nonces: Arc<NonceStores>) -> Self {
+        Verifier {
+            discovery_budget: Budget::new(settings.discovery_global_per_minute),
+            discovery_per_client: RateLimiter::new(50_000),
+            settings,
+            registry,
+            directories,
+            nonces,
+        }
+    }
 }
 
 const RECOGNIZED_TAGS: [&str; 3] = [TAG_WEB_BOT_AUTH, TAG_AGENT_BROWSER, TAG_AGENT_PAYER];
@@ -171,7 +198,9 @@ struct Accepted {
 type Fail = (SigState, String);
 
 impl Verifier {
-    pub async fn verify(&self, req: &RequestParts, body: &[u8], sensitive: bool, now: i64) -> Verification {
+    /// `client` is the caller's rate-limit key (client IP), used to bound
+    /// how many directory fetches one client can cause.
+    pub async fn verify(&self, req: &RequestParts, body: &[u8], sensitive: bool, now: i64, client: Option<&str>) -> Verification {
         let cands = match parse_signatures(req) {
             Ok(c) => c,
             Err(e) => return Verification::new(SigState::Invalid, e),
@@ -187,7 +216,7 @@ impl Verifier {
         let mut first_failure: Option<(SignatureCandidate, Fail)> = None;
         let mut accepted = None;
         for cand in recognized {
-            match self.evaluate(req, body, sensitive, now, &cand).await {
+            match self.evaluate(req, body, sensitive, now, client, &cand).await {
                 Ok((agent, binding)) => {
                     accepted = Some(Accepted { cand, agent, binding });
                     break;
@@ -214,10 +243,21 @@ impl Verifier {
         v.revoked_anywhere = revoked;
 
         if let Some(nonce) = &acc.cand.params.nonce {
+            let created = acc.cand.params.created.unwrap_or(now);
+            if created < self.settings.started_at {
+                // Nonces live in memory. Anything signed before this process
+                // started may already have been used, and we cannot know.
+                v.state = SigState::Unverifiable;
+                v.detail = "signed before this server started, so replay protection cannot cover it; sign the request again".into();
+                v.agent = Some(acc.agent);
+                return v;
+            }
             let expires = acc.cand.params.expires.unwrap_or(now);
-            let ttl = (expires + self.settings.skew - now).clamp(1, self.settings.max_lifetime + self.settings.skew);
-            let key = format!("sig:{}:{}", acc.agent.thumbprint, nonce);
-            match self.nonces.check_and_record(&key, Duration::from_secs(ttl as u64)) {
+            // remember the nonce for as long as ANY accepted signature could live
+            let longest = self.settings.max_lifetime.max(self.settings.sensitive_max_lifetime);
+            let ttl = (expires + self.settings.skew - now).clamp(1, longest + self.settings.skew);
+            let store = if acc.agent.listed { &self.nonces.listed } else { &self.nonces.unlisted };
+            match store.check_and_record(&acc.agent.thumbprint, nonce, Duration::from_secs(ttl as u64)) {
                 NonceOutcome::Fresh => {}
                 NonceOutcome::Replayed => {
                     v.state = SigState::Replayed;
@@ -226,6 +266,10 @@ impl Verifier {
                 NonceOutcome::Unavailable => {
                     v.state = SigState::Unverifiable;
                     v.detail = "replay protection unavailable: nonce store is full".into();
+                }
+                NonceOutcome::OverQuota => {
+                    v.state = SigState::Unverifiable;
+                    v.detail = "replay protection unavailable: this key holds too many live nonces".into();
                 }
             }
         } else {
@@ -241,6 +285,7 @@ impl Verifier {
         body: &[u8],
         sensitive: bool,
         now: i64,
+        client: Option<&str>,
         cand: &SignatureCandidate,
     ) -> Result<(VerifiedAgent, &'static str), Fail> {
         let invalid = |m: String| (SigState::Invalid, m);
@@ -323,7 +368,7 @@ impl Verifier {
         if tag == TAG_WEB_BOT_AUTH && signature_agent.is_none() {
             return Err(invalid("web-bot-auth signatures must carry Signature-Agent and cover its member".into()));
         }
-        let (key, agent) = self.resolve_key(tag, keyid, signature_agent.as_deref()).await?;
+        let (key, agent) = self.resolve_key(tag, keyid, signature_agent.as_deref(), client).await?;
         if !key.usable_at(now) {
             return Err(invalid("key is outside its nbf/exp validity window".into()));
         }
@@ -336,7 +381,32 @@ impl Verifier {
         Ok((agent, if covers_request { "request" } else { "authority" }))
     }
 
-    async fn resolve_key(&self, tag: &str, keyid: &str, signature_agent: Option<&str>) -> Result<(Ed25519Jwk, VerifiedAgent), Fail> {
+    /// May an UNLISTED agent's directory be fetched now? Listed agents are
+    /// never subject to this: their directories were chosen by whoever
+    /// curates the registry, not by the request.
+    fn discovery_allowed(&self, raw: &str, client: Option<&str>) -> Result<(), String> {
+        if self.directories.answers_from_cache(raw) {
+            return Ok(());
+        }
+        let s = &self.settings;
+        if s.discovery_well_known_only {
+            let path = url::Url::parse(raw).map(|u| u.path().to_string()).unwrap_or_default();
+            if path != WELL_KNOWN_PATH {
+                return Err(format!("unlisted agents must publish keys at {WELL_KNOWN_PATH}"));
+            }
+        }
+        if let Some(c) = client {
+            if !self.discovery_per_client.hit(c, s.discovery_client_per_minute).0 {
+                return Err("too many new key directories from this client; try again in a minute".into());
+            }
+        }
+        if !self.discovery_budget.take() {
+            return Err("directory discovery is busy; try again in a minute".into());
+        }
+        Ok(())
+    }
+
+    async fn resolve_key(&self, tag: &str, keyid: &str, signature_agent: Option<&str>, client: Option<&str>) -> Result<(Ed25519Jwk, VerifiedAgent), Fail> {
         let unverifiable = |m: String| (SigState::Unverifiable, m);
         let snap = self.registry.snapshot();
         let usable = |h: &Hit| h.source.accepts_tag(tag) && h.agent.record.status != Status::Pending;
@@ -355,6 +425,9 @@ impl Verifier {
                 } else {
                     "keyid is not one of the agent's registered keys".into()
                 }));
+            }
+            if hits.is_empty() {
+                self.discovery_allowed(raw, client).map_err(unverifiable)?;
             }
             return match self.directories.resolve(raw).await {
                 Resolution::Failed(e) => Err(unverifiable(format!("could not fetch key directory: {e}"))),

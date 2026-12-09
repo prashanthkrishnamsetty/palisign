@@ -14,6 +14,8 @@ vulnerabilities. We aim to acknowledge within 48 hours.
   [THREAT_MODEL.md](THREAT_MODEL.md). Reports about documented out-of-scope
   items (e.g., prompt injection inside a calling agent) are welcome as
   discussions rather than advisories.
-- Demo keys under `demo/keys/` (agent keys and the Privacy Pass demo issuer)
-  are intentionally committed and carry no trust. `policies/default.yaml` is
-  the demo policy and trusts them; do not deploy it unchanged.
+- Demo keys under `demo/keys/` (agent keys, the Privacy Pass demo issuer and
+  the demo registry signer) are intentionally committed and carry no trust.
+  `policies/default.yaml` is the demo policy and trusts them; do not deploy it
+  unchanged. Anyone holding the demo registry signer can sign registry files
+  this policy accepts.

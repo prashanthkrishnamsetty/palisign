@@ -113,7 +113,7 @@
       </div>
       <div class="card reveal">
         <h3>Verified crawlers</h3>
-        <p>Crawlers that don’t sign are verified the way the big CDNs do it: the client IP must sit in the operator’s published ranges and the User-Agent must match. Claim to be Googlebot from anywhere else and you are flagged as an impostor.</p>
+        <p>Crawlers that don’t sign are verified the way the big CDNs do it: the client IP must sit in the operator’s published ranges, or resolve to the operator’s domain and back, and the User-Agent must match. Claim to be Googlebot from anywhere else and you are flagged as an impostor.</p>
       </div>
       <div class="card reveal">
         <h3>Attested humans</h3>
@@ -246,7 +246,7 @@ Signature: sig1=:kX4t…Zw==:
         <div class="num">4</div>
         <div>
           <h3>Flip to enforce</h3>
-          <p>Call <code class="inline">POST /v1/decisions</code> from your gateway or backend and act on the answer. Allowed requests pass through. Agents that are refused get a 403 that says how to sign, possible humans get a 401 with a Privacy Pass challenge instead of a CAPTCHA, and every decision gets an evidence record.</p>
+          <p>Call <code class="inline">POST /v1/decisions</code> from your gateway or backend and act on the answer. Allowed requests pass through. Agents that are refused get a 403 that says how to sign, possible humans get a 401 with a Privacy Pass challenge instead of a CAPTCHA, and every decision gets an evidence record. The client is told only the outcome; your caps and rules stay private.</p>
         </div>
       </div>
     </div>
@@ -282,7 +282,7 @@ Signature: sig1=:kX4t…Zw==:
       </details>
       <details>
         <summary>What stops someone replaying a captured signed request?</summary>
-        <p>For orders and other state-changing actions, the signature must cover the method, path, query string and body digest, carry a one-time nonce, and expire within 8 minutes. The second presentation of the same nonce is rejected as a replay and recorded in the evidence log. A signature made for another site is rejected too, so it can’t be relayed to you.</p>
+        <p>For orders and any other POST, PUT, PATCH or DELETE, the signature must cover the method, path, query string and body digest, carry a one-time nonce, and expire within 8 minutes. Reads expire within 5 minutes, and a replayed read only uses up the replayer’s own budget, never the agent’s. The second presentation of the same nonce is rejected as a replay and recorded in the evidence log. A signature made for another site is rejected too, so it can’t be relayed to you.</p>
       </details>
       <details>
         <summary>Are you a KYC / identity provider?</summary>

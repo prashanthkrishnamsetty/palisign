@@ -116,8 +116,18 @@ impl EvidenceLog {
     }
 
     /// Append a record; returns (seq, hash). An error means the decision
-    /// must not be reported as recorded.
-    pub fn append(&mut self, mut record: Map<String, Value>) -> Result<(u64, String), String> {
+    /// must not be reported as recorded. `durable` forces the write to disk
+    /// (fsync) before returning; use it for records the server will rely on
+    /// after a crash, such as spend.
+    pub fn append(&mut self, record: Map<String, Value>) -> Result<(u64, String), String> {
+        self.append_with(record, false)
+    }
+
+    pub fn append_durable(&mut self, record: Map<String, Value>) -> Result<(u64, String), String> {
+        self.append_with(record, true)
+    }
+
+    fn append_with(&mut self, mut record: Map<String, Value>, durable: bool) -> Result<(u64, String), String> {
         let seq = self.seq + 1;
         record.insert("seq".into(), Value::from(seq));
         record.insert("timestamp".into(), Value::from(chrono::Utc::now().to_rfc3339()));
@@ -128,6 +138,9 @@ impl EvidenceLog {
         let line = canonical(&Value::Object(record)) + "\n";
         self.file.write_all(line.as_bytes()).map_err(|e| format!("evidence write failed: {e}"))?;
         self.file.flush().map_err(|e| format!("evidence flush failed: {e}"))?;
+        if durable {
+            self.file.sync_data().map_err(|e| format!("evidence fsync failed: {e}"))?;
+        }
         self.seq = seq;
         self.prev_hash = hash.clone();
         Ok((seq, hash))
@@ -135,6 +148,11 @@ impl EvidenceLog {
 
     pub fn public_key(&self) -> String {
         B64URL.encode(self.signer.verifying_key().as_bytes())
+    }
+
+    /// The log's signing key, also used to sign the writable registry.
+    pub fn signer(&self) -> SigningKey {
+        self.signer.clone()
     }
 
     pub fn head(&self) -> SignedHead {
@@ -181,6 +199,25 @@ pub fn verify_chain(text: &str) -> Result<ChainInfo, String> {
         hashes.push(stored);
     }
     Ok(ChainInfo { count: hashes.len() as u64, last_hash: prev, hashes })
+}
+
+/// Spend recorded today (UTC) in a verified log: (spend key, amount) for
+/// every allowed decision that carried an amount. The log is the durable
+/// record of spend, so daily caps survive restarts.
+pub fn spend_today(text: &str) -> Vec<(String, f64)> {
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v["decision"] != "allow" || !v["timestamp"].as_str().is_some_and(|t| t.starts_with(&today)) {
+            continue;
+        }
+        let (Some(amount), Some(key)) = (v["amount_usd"].as_f64(), v["policy"]["spend_key"].as_str()) else { continue };
+        if amount > 0.0 && amount.is_finite() {
+            out.push((key.to_string(), amount));
+        }
+    }
+    out
 }
 
 /// Check a head's signature. With `pinned_key`, the head must be signed by
@@ -317,5 +354,25 @@ mod tests {
         let h = record_hash(&m);
         m.insert("hash".into(), Value::from(h));
         assert_eq!(verify_chain(&canonical(&Value::Object(m))).unwrap().count, 1);
+    }
+}
+
+#[cfg(test)]
+mod spend_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn spend_is_rebuilt_from_todays_allowed_records() {
+        let today = chrono::Utc::now().to_rfc3339();
+        let lines = [
+            json!({"decision": "allow", "amount_usd": 300.0, "timestamp": today, "policy": {"spend_key": "agent:shopbot"}}),
+            json!({"decision": "deny", "amount_usd": 900.0, "timestamp": today, "policy": {"spend_key": "agent:shopbot"}}),
+            json!({"decision": "allow", "amount_usd": 50.0, "timestamp": "2020-01-01T00:00:00+00:00", "policy": {"spend_key": "agent:shopbot"}}),
+            json!({"decision": "allow", "amount_usd": 0.0, "timestamp": today, "policy": {"spend_key": "agent:shopbot"}}),
+            json!({"event": "registry_change", "timestamp": today}),
+        ];
+        let text = lines.iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
+        assert_eq!(spend_today(&text), vec![("agent:shopbot".to_string(), 300.0)]);
     }
 }

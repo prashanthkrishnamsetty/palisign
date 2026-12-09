@@ -29,11 +29,13 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
-use base64::engine::general_purpose::STANDARD as B64;
+use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL};
 use base64::Engine;
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::directory::normalize_signature_agent;
 use crate::jwk::{parse_jwks, Ed25519Jwk};
@@ -135,6 +137,12 @@ pub struct AgentRecord {
     pub card: Option<AgentCard>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ip_ranges: Vec<String>,
+    /// Domain suffixes for forward-confirmed reverse DNS, e.g.
+    /// `googlebot.com`. A client whose IP reverse-resolves to a name under
+    /// one of them, and whose name resolves back to the same IP, is
+    /// verified even when it is outside `ip_ranges`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reverse_dns: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -188,8 +196,17 @@ impl Agent {
         };
         let ip_nets =
             record.ip_ranges.iter().map(|r| r.parse::<IpNet>().map_err(|_| format!("agent {id}: bad ip range {r:?}"))).collect::<Result<Vec<_>, _>>()?;
-        if record.status == Status::Active && directory.is_none() && keys.is_empty() && ip_nets.is_empty() {
-            return Err(format!("agent {id}: an active agent needs signature_agent, jwks, or ip_ranges"));
+        for suffix in &record.reverse_dns {
+            let ok = suffix.contains('.')
+                && !suffix.starts_with('.')
+                && !suffix.ends_with('.')
+                && suffix.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-');
+            if !ok {
+                return Err(format!("agent {id}: reverse_dns suffix {suffix:?} must be a lowercase domain like googlebot.com"));
+            }
+        }
+        if record.status == Status::Active && directory.is_none() && keys.is_empty() && ip_nets.is_empty() && record.reverse_dns.is_empty() {
+            return Err(format!("agent {id}: an active agent needs signature_agent, jwks, ip_ranges or reverse_dns"));
         }
         Ok((Agent { record, directory, keys, ip_nets }, warnings))
     }
@@ -447,6 +464,7 @@ fn parse_text_registry(name: &str, text: &str) -> Result<(Source, Vec<String>), 
                 jwks: None,
                 card: None,
                 ip_ranges: vec![],
+                reverse_dns: vec![],
                 note: None,
                 updated_at: None,
             }
@@ -473,6 +491,7 @@ fn parse_text_registry(name: &str, text: &str) -> Result<(Source, Vec<String>), 
                 jwks: None,
                 card: Some(card),
                 ip_ranges: vec![],
+                reverse_dns: vec![],
                 note: None,
                 updated_at: None,
             }
@@ -507,12 +526,61 @@ fn now_rfc3339() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// Domain separation for registry file signatures.
+const SIGNATURE_CONTEXT: &[u8] = b"palisign-registry-file/v1\n";
+
+fn signature_path(file: &Path) -> PathBuf {
+    let mut s = file.as_os_str().to_os_string();
+    s.push(".sig");
+    PathBuf::from(s)
+}
+
+/// Sign a registry file; writes `<file>.sig` (base64url Ed25519 signature
+/// over a context string plus the file's exact bytes).
+pub fn sign_file(file: &Path, key: &SigningKey) -> Result<PathBuf, String> {
+    let bytes = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let msg = [SIGNATURE_CONTEXT, bytes.as_slice()].concat();
+    let sig = key.sign(&msg);
+    let out = signature_path(file);
+    fs::write(&out, B64URL.encode(sig.to_bytes()) + "\n").map_err(|e| format!("{}: {e}", out.display()))?;
+    Ok(out)
+}
+
+/// Check `<file>.sig` against any of `keys`.
+pub fn verify_file(file: &Path, bytes: &[u8], keys: &[VerifyingKey]) -> Result<(), String> {
+    let sig_path = signature_path(file);
+    let text = fs::read_to_string(&sig_path).map_err(|_| format!("{} has no signature ({} is missing)", file.display(), sig_path.display()))?;
+    let raw = B64URL.decode(text.trim()).map_err(|_| format!("{}: not base64url", sig_path.display()))?;
+    let sig = Signature::from_slice(&raw).map_err(|_| format!("{}: malformed signature", sig_path.display()))?;
+    let msg = [SIGNATURE_CONTEXT, bytes].concat();
+    if keys.iter().any(|k| k.verify_strict(&msg, &sig).is_ok()) {
+        Ok(())
+    } else {
+        Err(format!("{}: signature does not verify with any trusted registry signer (file changed after signing?)", file.display()))
+    }
+}
+
+#[derive(Default)]
+pub struct LoadOptions<'a> {
+    /// Writable registry for agents added through the API.
+    pub local_path: Option<&'a Path>,
+    /// When non-empty, every read-only source file must be signed by one
+    /// of these keys.
+    pub trusted_signers: &'a [VerifyingKey],
+    /// Signs the writable registry on every write and checks it on load,
+    /// so edits made outside Palisign are caught.
+    pub local_signer: Option<SigningKey>,
+}
+
 pub struct Registry {
     snapshot: RwLock<Arc<Snapshot>>,
     /// Read-only sources (everything except `local`), kept to rebuild snapshots.
     fixed: Mutex<Vec<Arc<SourceData>>>,
     local_path: Option<PathBuf>,
     local: Mutex<RegistryFile>,
+    local_signer: Option<SigningKey>,
+    /// (file name, SHA-256 hex) of every source as loaded, for the audit log.
+    digests: Vec<(String, String)>,
 }
 
 /// Raw records of a read-only source, so snapshots can be rebuilt.
@@ -526,10 +594,12 @@ struct SourceData {
 
 impl Registry {
     /// Load every `*.json` / `*.txt` in `dir`, plus the writable local
-    /// registry at `local_path` (created on first write). Returns warnings.
-    pub fn load(dir: &Path, local_path: Option<&Path>) -> Result<(Self, Vec<String>), String> {
+    /// registry (created on first write). Returns warnings.
+    pub fn load(dir: &Path, opts: LoadOptions) -> Result<(Self, Vec<String>), String> {
+        let local_path = opts.local_path;
         let mut warnings = Vec::new();
         let mut fixed = Vec::new();
+        let mut digests = Vec::new();
         let mut paths: Vec<PathBuf> =
             fs::read_dir(dir).map_err(|e| format!("registry dir {}: {e}", dir.display()))?.filter_map(Result::ok).map(|e| e.path()).collect();
         paths.sort();
@@ -542,18 +612,29 @@ impl Registry {
                 return Err(format!("{}: the source name \"local\" is reserved for the writable registry", path.display()));
             }
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-            let parsed = match ext {
-                "json" => parse_json_registry(&stem, &read(&path)?)?,
-                "txt" => parse_text_registry(&stem, &read(&path)?)?,
-                _ => continue,
-            };
+            if ext != "json" && ext != "txt" {
+                continue;
+            }
+            let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            if !opts.trusted_signers.is_empty() {
+                verify_file(&path, &bytes, opts.trusted_signers)?;
+            }
+            let text = String::from_utf8(bytes).map_err(|_| format!("{}: not UTF-8", path.display()))?;
+            digests.push((path.file_name().unwrap().to_string_lossy().to_string(), hex::encode(Sha256::digest(text.as_bytes()))));
+            let parsed = if ext == "json" { parse_json_registry(&stem, &text)? } else { parse_text_registry(&stem, &text)? };
             warnings.extend(parsed.1);
             let s = parsed.0;
             fixed.push(Arc::new(SourceData { name: s.name, description: s.description, accepted_tags: s.accepted_tags, agents: s.agents }));
         }
         let local = match local_path {
             Some(p) if p.exists() => {
-                let file: RegistryFile = serde_json::from_str(&read(p)?).map_err(|e| format!("{}: {e}", p.display()))?;
+                let bytes = fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                if let Some(k) = &opts.local_signer {
+                    verify_file(p, &bytes, &[k.verifying_key()])
+                        .map_err(|e| format!("writable registry was changed outside Palisign, refusing to load it: {e}"))?;
+                }
+                digests.push((format!("{LOCAL_SOURCE} ({})", p.display()), hex::encode(Sha256::digest(&bytes))));
+                let file: RegistryFile = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", p.display()))?;
                 file
             }
             _ => RegistryFile { description: Some("Agents added through the registry API".into()), accepted_tags: all_tags(), agents: vec![] },
@@ -563,6 +644,8 @@ impl Registry {
             fixed: Mutex::new(fixed),
             local_path: local_path.map(Path::to_path_buf),
             local: Mutex::new(local),
+            local_signer: opts.local_signer,
+            digests,
         };
         let local = reg.local.lock().unwrap().clone();
         reg.rebuild(&local)?;
@@ -571,6 +654,17 @@ impl Registry {
 
     pub fn snapshot(&self) -> Arc<Snapshot> {
         self.snapshot.read().unwrap().clone()
+    }
+
+    /// (file, SHA-256) of every source as loaded.
+    pub fn digests(&self) -> &[(String, String)] {
+        &self.digests
+    }
+
+    /// The read-only source that already defines `id`, if any. Submissions
+    /// may not reuse such an id: that would shadow a curated agent.
+    pub fn read_only_source_of(&self, id: &str) -> Option<String> {
+        self.fixed.lock().unwrap().iter().find(|s| s.agents.iter().any(|a| a.record.id == id)).map(|s| s.name.clone())
     }
 
     fn rebuild(&self, local: &RegistryFile) -> Result<(), String> {
@@ -595,6 +689,11 @@ impl Registry {
         let tmp = path.with_extension("json.tmp");
         let text = serde_json::to_string_pretty(local).map_err(|e| e.to_string())? + "\n";
         fs::write(&tmp, text).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+        if let Some(k) = &self.local_signer {
+            // sign the bytes about to become the file, then swap both in
+            let sig = sign_file(&tmp, k)?;
+            fs::rename(&sig, signature_path(path)).map_err(|e| format!("rename signature: {e}"))?;
+        }
         fs::rename(&tmp, path).map_err(|e| format!("rename to {}: {e}", path.display()))
     }
 
@@ -632,6 +731,7 @@ impl Registry {
                     jwks: if keys.is_empty() { None } else { Some(json!({ "keys": keys })) },
                     card: hit.agent.record.card.clone(),
                     ip_ranges: hit.agent.record.ip_ranges.clone(),
+                    reverse_dns: hit.agent.record.reverse_dns.clone(),
                     note: None,
                     updated_at: None,
                 }
@@ -647,10 +747,6 @@ impl Registry {
 
 pub fn all_tags() -> Vec<String> {
     vec![TAG_WEB_BOT_AUTH.into(), TAG_AGENT_BROWSER.into(), TAG_AGENT_PAYER.into()]
-}
-
-fn read(p: &Path) -> Result<String, String> {
-    fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -695,7 +791,7 @@ mod tests {
     #[test]
     fn loads_json_and_text_sources_and_indexes_them() {
         let d = sample_dir();
-        let (reg, warnings) = Registry::load(d.path(), None).unwrap();
+        let (reg, warnings) = Registry::load(d.path(), LoadOptions::default()).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         let snap = reg.snapshot();
         assert_eq!(snap.sources.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["local", "open", "visa-tap", "webbotauth"]);
@@ -712,7 +808,7 @@ mod tests {
     #[test]
     fn ip_and_user_agent_lookup() {
         let d = sample_dir();
-        let (reg, _) = Registry::load(d.path(), None).unwrap();
+        let (reg, _) = Registry::load(d.path(), LoadOptions::default()).unwrap();
         let snap = reg.snapshot();
         assert_eq!(snap.by_ip("66.249.64.5".parse().unwrap())[0].agent.id(), "crawler");
         assert!(snap.by_ip("66.249.65.5".parse().unwrap()).is_empty());
@@ -724,22 +820,57 @@ mod tests {
     #[test]
     fn local_writes_persist_and_override_read_only_sources() {
         let d = sample_dir();
-        let local = d.path().join("state").with_extension("json");
-        let (reg, _) = Registry::load(d.path(), Some(&local)).unwrap();
+        let state_dir = tempfile::tempdir().unwrap();
+        let local = state_dir.path().join("state.json");
+        let key = SigningKey::generate(&mut rand_core::OsRng);
+        let opts = || LoadOptions { local_path: Some(&local), local_signer: Some(key.clone()), ..Default::default() };
+        let (reg, _) = Registry::load(d.path(), opts()).unwrap();
         reg.set_status("crawler", Status::Revoked, Some("abuse report".into())).unwrap();
         assert!(reg.snapshot().statuses(Some("crawler"), None, None).1);
+        assert_eq!(reg.read_only_source_of("crawler").as_deref(), Some("webbotauth"));
         // reload from disk: still revoked
-        let (reg2, _) = Registry::load(d.path(), Some(&local)).unwrap();
+        let (reg2, _) = Registry::load(d.path(), opts()).unwrap();
         let (st, revoked) = reg2.snapshot().statuses(Some("crawler"), None, None);
         assert!(revoked);
         assert_eq!(st["local"], "revoked");
         assert!(reg.set_status("nobody", Status::Revoked, None).is_err());
+
+        // an edit made outside Palisign (here: un-revoking) is refused
+        let text = fs::read_to_string(&local).unwrap().replace("\"revoked\"", "\"active\"");
+        fs::write(&local, text).unwrap();
+        let err = Registry::load(d.path(), opts()).err().unwrap();
+        assert!(err.contains("changed outside Palisign"), "{err}");
+    }
+
+    #[test]
+    fn signed_sources_are_required_when_signers_are_configured() {
+        let d = sample_dir();
+        let signer = SigningKey::generate(&mut rand_core::OsRng);
+        let trusted = [signer.verifying_key()];
+        let opts = || LoadOptions { trusted_signers: &trusted, ..Default::default() };
+        let err = Registry::load(d.path(), opts()).err().unwrap();
+        assert!(err.contains("has no signature"), "{err}");
+        for f in ["webbotauth.json", "visa-tap.json", "open.txt"] {
+            sign_file(&d.path().join(f), &signer).unwrap();
+        }
+        let (reg, _) = Registry::load(d.path(), opts()).unwrap();
+        assert_eq!(reg.digests().len(), 3);
+        // a key added after signing breaks the signature
+        let path = d.path().join("visa-tap.json");
+        let text = fs::read_to_string(&path).unwrap().replace("revoked", "active");
+        fs::write(&path, text).unwrap();
+        assert!(Registry::load(d.path(), opts()).err().unwrap().contains("does not verify"));
+        // and a signature from an untrusted key is no better than none
+        sign_file(&path, &SigningKey::generate(&mut rand_core::OsRng)).unwrap();
+        assert!(Registry::load(d.path(), opts()).is_err());
     }
 
     #[test]
     fn invalid_entries_are_rejected() {
         let bad = [
             json!({"id": "x", "status": "active"}),
+            json!({"id": "x", "status": "active", "reverse_dns": [".googlebot.com"]}),
+            json!({"id": "x", "status": "active", "reverse_dns": ["com"]}),
             json!({"id": "x", "status": "active", "signature_agent": "http://insecure.example/keys"}),
             json!({"id": "x", "status": "active", "signature_agent": "https://10.0.0.1/keys"}),
             json!({"id": "x", "status": "active", "ip_ranges": ["not-a-cidr"]}),
