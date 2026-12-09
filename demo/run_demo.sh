@@ -1,24 +1,45 @@
 #!/usr/bin/env bash
-# One-command demo: starts the server, runs the five agent scenarios,
-# verifies the evidence chain, then shuts the server down.
+# One-command demo: builds, starts the server on loopback with a fresh
+# admin API key, runs the scenarios, verifies the evidence log against the
+# signed head, then stops the server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PYTHON=${PYTHON:-.venv/bin/python}
 PORT=${PORT:-8400}
+BIN=${PALISIGN_BIN:-target/release/palisign}
+[ -x "$BIN" ] || cargo build --release --locked
 
-rm -f evidence.log
+work=$(mktemp -d)
+SERVER_PID=
+cleanup() {
+  if [ -n "$SERVER_PID" ]; then
+    kill "$SERVER_PID" 2>/dev/null || true
+    wait "$SERVER_PID" 2>/dev/null || true
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
 
-"$PYTHON" -m uvicorn palisign.server:app --port "$PORT" --log-level warning &
+rm -f evidence.log evidence-head.json
+
+keyout=$("$BIN" apikey new --name demo --scope admin)
+API_KEY=$(printf '%s\n' "$keyout" | sed -n 's/^key (shown once, store it as a secret): //p')
+printf '%s\n' "$keyout" | sed -n 's/^keys-file line: //p' > "$work/api-keys"
+
+PALISIGN_API_KEYS_FILE="$work/api-keys" \
+PALISIGN_EVIDENCE_KEY="$work/evidence.key" \
+PALISIGN_REGISTRY_STATE="$work/registry-state.json" \
+PALISIGN_ORIGINS="http://127.0.0.1:$PORT,http://localhost:$PORT" \
+  "$BIN" serve --bind "127.0.0.1:$PORT" > "$work/server.log" 2>&1 &
 SERVER_PID=$!
-trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
 
-for _ in $(seq 1 30); do
+for _ in $(seq 1 50); do
   curl -s "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
-  sleep 0.3
+  sleep 0.2
 done
 
-"$PYTHON" demo/agent.py "http://127.0.0.1:$PORT"
+PALISIGN_DEMO_API_KEY="$API_KEY" "$BIN" demo --base-url "http://127.0.0.1:$PORT"
 
 echo
-"$PYTHON" -m palisign.evidence evidence.log
+PUBKEY=$(sed -n 's/^evidence public key: //p' "$work/server.log")
+"$BIN" evidence verify evidence.log --anchor evidence-head.json --public-key "$PUBKEY"

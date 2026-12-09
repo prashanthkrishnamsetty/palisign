@@ -8,10 +8,12 @@ vulnerabilities. We aim to acknowledge within 48 hours.
 
 ## Scope notes
 
-- Palisign is pre-1.0. The wire format (header names, canonical string) may
-  change before a stable release.
+- Palisign is pre-1.0. Policy keys and the verdict JSON may change before a
+  stable release. Signatures follow RFC 9421 and the Web Bot Auth drafts.
 - The threat model, including explicit non-goals, is documented in
   [THREAT_MODEL.md](THREAT_MODEL.md). Reports about documented out-of-scope
   items (e.g., prompt injection inside a calling agent) are welcome as
   discussions rather than advisories.
-- Demo keys under `demo/keys/` are intentionally committed and carry no trust.
+- Demo keys under `demo/keys/` (agent keys and the Privacy Pass demo issuer)
+  are intentionally committed and carry no trust. `policies/default.yaml` is
+  the demo policy and trusts them; do not deploy it unchanged.

@@ -1,7 +1,6 @@
-.venv/
-rust/target/
-__pycache__/
-*.pyc
+/target/
+# runtime state written by `palisign serve` and the demo
 evidence.log
-.pytest_cache/
-palisign.egg-info/
+evidence.key
+evidence-head.json
+registry-state.json
