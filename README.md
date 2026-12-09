@@ -1,7 +1,7 @@
 # Palisign
 
-**The decision layer for AI agent traffic. Verify across every registry. Decide
-with your policy. Prove it with evidence.**
+**The decision layer for AI agent traffic. Identify who sent the request.
+Decide with your policy. Prove it with evidence.**
 
 AI agents are already transacting on the open internet, and the numbers say the
 current defenses are failing in both directions:
@@ -21,199 +21,229 @@ Mastercard Agent Pay, Google AP2, OpenAI/Stripe ACP) and the edge ships
 signature checks (Cloudflare, Akamai via Web Bot Auth). What nobody sells is
 the layer a business actually needs:
 
-1. **Cross-registry normalization.** Which agent is this, who operates it, and
-   which registries vouch for it? No single rail scores its competitors' agents.
+1. **Identification.** Is this a verified agent, a crawler, an attested human,
+   an impostor, or unknown? Which registries vouch for it, and who operates it?
 2. **Customer-defined policy with graduated trust.** Not "bot or human" but
    *tiers*: explicit per-agent rules, per-operator rules, read-only for
    verified-but-unknown agents, and a configurable stance on the unsigned 97%.
-3. **Evidence.** A hash-chained, tamper-evident record of every decision, ready
-   for an auditor, a dispute, or an incident review.
+3. **Evidence.** A hash-chained record of every decision with signed heads,
+   ready for an auditor, a dispute, or an incident review.
 
 Cloudflare tells you the signature is valid. Palisign tells you whether to let
 this agent place a $40,000 order, and hands you the evidence file when someone
 asks why.
 
-## Features
+## How Palisign identifies the sender
 
-| Capability | Detail |
-|---|---|
-| Signature verification | Ed25519 over method + path + body digest + timestamp + nonce + agent id (Web Bot Auth model) |
-| Replay protection | Per-signature nonce with server-side cache; a captured request cannot be resent |
-| Key rotation | Registry entries accept multiple concurrent public keys |
-| Multi-registry lookup | One normalized answer across Web Bot Auth directories, Visa TAP, Mastercard Agent Pay (mocked today, connector interface stable) |
-| Revocation | Revoked in *any* registry = denied everywhere |
-| Trust tiers | agent-rule → operator-rule → verified-default → unsigned-default |
-| Action scopes | Per-tier allowlists: let an unknown-but-verified agent read your catalog without letting it order |
-| Spend controls | Per-order caps and cumulative daily caps per agent |
-| Rate limiting | Sliding-window per agent, per-rule override |
-| **Monitor mode** | Deploy without blocking anything: every would-be decision is recorded so you see what a policy would do before enforcing it. Zero false-positive rollouts. |
-| Evidence chain | Append-only, hash-chained log; `python -m palisign.evidence` verifies integrity |
-| Alerts | Optional webhook on every enforced deny |
-| Stats | `/stats` endpoint: decisions, tiers, signature states since startup |
+Strongest evidence wins:
 
-The full scenario list, OWASP Agentic Top 10 mapping, and honest limits are in
-[THREAT_MODEL.md](THREAT_MODEL.md).
+| # | Evidence | Result | Strength |
+|---|---|---|---|
+| 1 | RFC 9421 signature in the Web Bot Auth, Visa TAP or Mastercard Agent Pay profile | `bot / signed_agent`, with `acting_for_human` for user-initiated (`fetcher`) agents and payment-network tags | verified |
+| 2 | Client IP inside a registered crawler's published ranges, User-Agent matching its card | `bot / ip_verified_bot` (how Cloudflare verifies Googlebot) | high |
+| 3 | Your edge's verified-bot flag, forwarded by an authenticated caller | `bot / edge_verified_bot` | high |
+| 4 | Privacy Pass token (RFC 9577/9578, e.g. Private Access Tokens) | `human / attested_human`, without a CAPTCHA and without identifying the person | high |
+| 5 | Failed signature, HTTP-library or bot User-Agent, User-Agent claiming a registered agent it could not be verified as | `bot / failed_signature`, `automation_tool`, `declared_bot`, `impersonation_suspected` | high |
+| 6 | Your edge's bot score (Cloudflare scale: 1-29 automated) | `edge_scored_bot` / `edge_scored_human` | medium |
+| 7 | Header consistency (a browser User-Agent without Accept-Language, Sec-Fetch-*, client hints) | `suspected_automation` / `likely_human` | low |
 
-## Integrate in three lines
+Anything else is `unknown`. Every verdict lists the signals behind it. Header
+heuristics can only say "likely": a script can copy a browser's headers. The
+only ways to *know* are a signature (bots) and an attestation token (humans).
 
-```python
-from palisign import guard
+## The agent registry
 
-@app.post("/checkout")
-@guard(action="create_order")
-async def checkout(request: Request, agent: VerifiedAgent):
-    ...  # only verified, in-policy agents ever reach this line
-```
+Modeled on Cloudflare's verified-bots and signed-agents directory and on
+[draft-meunier-webbotauth-registry](https://datatracker.ietf.org/doc/draft-meunier-webbotauth-registry/).
+Each file in `registries/` is one source:
 
-The guard forwards the request's verification material (and nothing else — no
-cookies, no auth headers) to a Palisign server's `POST /v1/decisions` and turns
-denies into a 403 carrying the full verdict. A working customer app is in
-`demo/integration_app.py`. Framework-free, use the client directly:
+- `*.json`: Palisign registry with `accepted_tags` and agents. An agent entry
+  has an `id`, `status` (`active`, `pending`, `revoked`), `operator`,
+  `category`, and one or more ways to prove itself: `signature_agent` (its key
+  directory URL), pinned `jwks`, or `ip_ranges`. An optional `card` carries
+  Signature Agent Card metadata (`expected-user-agent`, `trigger`, `purpose`).
+- `*.txt`: the draft's plain format, one key-directory `https://` URL or
+  `data:` inline card per line.
 
-```python
-from palisign import Palisign
+Agents nobody lists can still be verified through their own key directory
+(`discovery.enabled`); they get the `verified-unlisted` tier. Directory fetches
+follow the Web Bot Auth draft: HTTPS only, no redirects or proxies, 64 KiB and
+3 s limits, public addresses only (checked at DNS resolution), cache per
+`Cache-Control`, failures never evict cached keys, five-minute negative cache.
 
-verdict = Palisign().verify(method="POST", path="/api/orders",
-                            headers=request.headers, body=body,
-                            action="create_order")
-if verdict.allowed: ...
-```
-
-## Rust core
-
-The same API is implemented in Rust (`rust/`, axum + ed25519-dalek) for the
-hot path — a verdict sits in front of every protected request, so it has to be
-cheap. Same endpoints, same verdict JSON, same policy YAML and registry files:
-the nine-scenario demo client runs unchanged against either server.
+Revocation is Palisign's addition: revoking an entry revokes its id, its
+directory URL and every key it lists, in every source. The admin API adds
+agents to a writable `local` source (`registry-state.json`):
 
 ```bash
-cd rust && cargo run --release   # reads ../policies and ../registries via env or CWD
-PALISIGN_PORT=8402 cargo run --release
+# submit: Palisign fetches the directory, checks the keys, lists it as pending
+curl -H "Authorization: Bearer $ADMIN_KEY" -X POST http://127.0.0.1:8400/v1/registry/agents \
+  -d '{"id": "acme-agent", "operator": "acme", "signature_agent": "https://agent.acme.example/.well-known/http-message-signatures-directory"}'
+# approve, or revoke (works for agents in read-only sources too)
+curl -H "Authorization: Bearer $ADMIN_KEY" -X POST http://127.0.0.1:8400/v1/registry/agents/acme-agent/status -d '{"status": "active"}'
 ```
+
+## Integrate
+
+Your backend (or edge worker) forwards the request's identity material to
+`POST /v1/decisions` with a `decide` API key, and acts on `decision`:
+
+```bash
+curl -s -H "Authorization: Bearer $PALISIGN_API_KEY" http://127.0.0.1:8400/v1/decisions -d '{
+  "method": "POST",
+  "url": "https://shop.example.com/api/orders?ref=agent",
+  "headers": {"signature-input": "...", "signature": "...", "signature-agent": "...",
+              "content-digest": "...", "user-agent": "...", "accept-language": "..."},
+  "body_b64": "eyJhbW91bnRfdXNkIjogMTIwfQ==",
+  "action": "create_order",
+  "client_ip": "203.0.113.7",
+  "edge": {"provider": "cloudflare", "bot_score": 12, "verified_bot": false}
+}'
+```
+
+Forward the signature fields, `content-digest`, `user-agent`, `accept-language`,
+`sec-fetch-*`, `sec-ch-ua*`, and `authorization` only when it is a
+`PrivateToken`. Never forward cookies or your own auth headers. `url` must be
+the absolute URL your app received, query included, and its origin must be in
+the policy's `origins`. When the verdict is a deny, `challenges` carries an
+`Accept-Signature` value for agents and a `WWW-Authenticate: PrivateToken`
+challenge for possible humans; return them with a 403 / 401.
 
 ## Quickstart
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-.venv/bin/python demo/keygen.py   # demo agent keys + mock registries
-bash demo/run_demo.sh             # one-command, nine-scenario demo
+cargo build --release
+bash demo/run_demo.sh        # starts a loopback server, runs the scenarios, verifies evidence
 ```
 
-Or with Docker:
+Run the server yourself:
 
 ```bash
-docker build -t palisign . && docker run -p 8400:8400 palisign
+./target/release/palisign apikey new --name ops --scope admin     # prints the key once + a keys-file line
+echo "<keys-file line>" > api-keys
+PALISIGN_API_KEYS_FILE=api-keys ./target/release/palisign serve   # listens on 127.0.0.1:8400
 ```
+
+Docker (the container binds its own interface; publish it to loopback only):
+
+```bash
+docker build -t palisign .
+chmod 644 api-keys    # the container runs as an unprivileged user; the file holds only key hashes
+docker run -p 127.0.0.1:8400:8400 -v "$PWD/api-keys:/keys:ro" -e PALISIGN_API_KEYS_FILE=/keys palisign
+```
+
+The demo policy's `origins` assume port 8400. On another host port, set
+`-e PALISIGN_ORIGINS=http://127.0.0.1:<port>`. Evidence, its signing key and
+the writable registry live in the `/data` volume.
+
+Other commands: `palisign sign` prints Web Bot Auth headers for a curl request,
+`palisign directory <url>` fetches and lists a key directory, `palisign keygen`
+regenerates the demo keys and registries.
 
 ## What the demo shows
 
-Nine scenarios against a protected orders/catalog API:
-
 | # | Scenario | Outcome |
 |---|----------|---------|
-| 1 | Unsigned agent orders (97% of real traffic looks like this) | DENY (configurable to read-only) |
-| 2 | `shopbot`, verified in 2 registries, $120 order | ALLOW |
-| 3 | Same agent, $40,000 order | DENY (per-order cap) |
-| 4 | Same agent keeps buying past its $800 daily cap | third order DENIED |
-| 5 | `newbot`: registered but unknown to you | catalog read ALLOWED, order DENIED (verified-default tier) |
-| 6 | `travelbot`: read-only operator tries to order | DENY (action scope) |
-| 7 | `roguebot`: revoked credentials | DENY (revocation) |
-| 8 | Captured signed request resent by an attacker | DENY (replay detected) |
-| 9 | 7 rapid calls against a 5/min limit | last 3 DENIED (rate limit) |
-
-Every decision lands in the evidence chain; the demo ends by verifying all
-records. Edit any line of `evidence.log` by hand and verification fails,
-which is the point.
+| 1 | Unsigned script (curl) places an order | DENY, `bot/automation_tool` |
+| 2 | Browser visitor reads the catalog | ALLOW (read-only), `human/likely_human` |
+| 3-5 | `shopbot` orders $120, then $40,000, then past its $800 daily cap | ALLOW, DENY (order cap), third order DENY |
+| 6 | `newbot`: registered but no rule | catalog ALLOW, order DENY |
+| 7 | `travelbot` (read-only rule) orders | DENY (action scope) |
+| 8 | `roguebot` with revoked credentials | DENY (tier `revoked`) |
+| 9 | Captured signed request resent | DENY (replayed) |
+| 10 | 7 rapid calls against a 5/min limit | last 3 DENY |
+| 11 | Signed order without a nonce | DENY |
+| 12 | Order signed over `@authority` only | DENY (must cover method, path, query, digest) |
+| 13 | Query string added after signing | DENY (signature does not verify) |
+| 14 | Browser orders, gets a Privacy Pass challenge, retries with a token, reuses it | 401, ALLOW (`human-attested`), 401 |
+| 15 | 61 unsigned requests claiming `newbot`, then the real `newbot` | impostors rate-limited by IP, real agent ALLOW |
+| 16 | `shopbot`'s signature for another site relayed here | DENY (origin not served) |
+| 17 | Googlebot User-Agent from Google's range, then from elsewhere | ALLOW `ip_verified_bot`, DENY `impersonation_suspected` |
+| 18 | Browser-looking request the edge scored 4 | DENY `edge_scored_bot` |
+| 19 | Signed evidence head saved; log verified against it | OK |
 
 ## Configuration
 
-Policy is YAML (`policies/default.yaml`):
+Policy is YAML (`policies/default.yaml`, the demo policy, commented). Unknown
+keys are rejected. The main settings:
 
-```yaml
-mode: enforce            # or: monitor (classify everything, block nothing)
-defaults:
-  min_registries: 1
-  rate_limit_per_minute: 60
-  read_only_actions: [read_catalog, verify]
-  unsigned_agents: deny            # deny | read_only
-  verified_unknown_agents: read_only
-operators:
-  acme-shopping-ai:
-    allow_actions: [create_order, read_catalog]
-    max_order_usd: 1000
-    daily_cap_usd: 5000
-agents:
-  shopbot:               # overrides the operator rule
-    allow_actions: [create_order, read_catalog]
-    max_order_usd: 500
-    daily_cap_usd: 800
-```
+| Key | Default | Meaning |
+|---|---|---|
+| `mode` | `enforce` | `monitor` records would-be decisions and blocks nothing |
+| `origins` | required | `scheme://host[:port]` this deployment serves; other authorities are rejected |
+| `signatures.sensitive_max_lifetime_seconds` | 480 | longest signature window for state-changing actions |
+| `signatures.require_request_binding` | true | state-changing actions need `@method @path @query` + `content-digest` |
+| `discovery.enabled` | true | verify unlisted agents through their key directory |
+| `humans.privacy_pass.issuers` | none | Privacy Pass issuers you trust |
+| `defaults.unsigned_agents` / `unclassified` | deny / = unsigned | stance for automated-looking / unclassified unsigned traffic |
+| `defaults.attested_humans` | none | rule for Privacy Pass-attested clients |
 
-Server environment variables:
+Server environment variables (or `palisign serve --help`):
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `PALISIGN_BIND` | `127.0.0.1:8400` | listen address |
+| `PALISIGN_API_KEYS_FILE` | unset | API keys; without it every `/v1` route answers 401 |
 | `PALISIGN_POLICY` | `policies/default.yaml` | policy file |
-| `PALISIGN_REGISTRY_DIR` | `registries/` | registry directory |
-| `PALISIGN_EVIDENCE_LOG` | `evidence.log` | evidence chain path |
+| `PALISIGN_ORIGINS` | from policy | comma-separated origins override |
+| `PALISIGN_REGISTRY_DIR` | `registries` | read-only registry sources |
+| `PALISIGN_REGISTRY_STATE` | `registry-state.json` | writable `local` registry |
+| `PALISIGN_EVIDENCE_LOG` / `PALISIGN_EVIDENCE_KEY` | `evidence.log` / `evidence.key` | log and head-signing key |
 | `PALISIGN_ALERT_WEBHOOK` | unset | POST every enforced deny here |
 
-## Adopting without breaking anything
+## Evidence
 
-1. Set `mode: monitor` and point `POST /verify` at your traffic (or mirror it).
-   Nothing is blocked; you get a classified picture of the agent traffic you're
-   currently letting in blind.
-2. Read the evidence log and `/stats`. Write rules for the agents you see.
-3. Flip to `mode: enforce` once the monitor-mode decisions look right.
+Every decision is appended to `evidence.log`. Each record's hash covers its
+canonical JSON, sequence number and the previous hash. A chain alone only
+catches careless edits, because whoever can write the file can recompute every
+later hash. So save `GET /v1/evidence/head` (signed with `evidence.key`)
+somewhere the log's writers cannot change, then verify against it:
 
-This sequence exists because false-positive declines are the #1 way trust
-products get ripped out. Palisign is designed to never cause one you didn't
-explicitly choose.
-
-## Architecture
-
+```bash
+palisign evidence verify evidence.log --anchor head.json --public-key=<key printed at startup>
 ```
-agent request (signed headers: agent, created, nonce, signature)
-        |
-  [ verifier ]      Ed25519 + replay check + clock skew + key rotation
-        |
-  [ registry hub ]  normalize across N registries -> active/revoked/unknown
-        |
-  [ policy engine ] tiers, action scopes, order/daily caps, rate limits
-        |
-  [ evidence log ]  append-only hash chain
-        |
-  verdict: decision + tier + itemized checks + evidence_id
-  (monitor mode: decision=allow, policy_decision recorded)
-```
+
+That detects rewrites and truncation of everything up to the anchored head.
+
+## API
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `GET /health` | none | liveness |
+| `POST /verify` | none | verify this request as received (agent self-check) |
+| `POST /api/orders`, `GET /api/catalog` | none | demo protected endpoints |
+| `POST /v1/decisions` | `decide` | decide on a forwarded request |
+| `GET /stats` | `admin` | counters since startup |
+| `GET, POST /v1/registry/agents`, `GET /v1/registry/agents/{id}`, `POST /v1/registry/agents/{id}/status` | `admin` | registry |
+| `GET /v1/registry.txt` | `admin` | export in the draft's text format |
+| `GET /v1/evidence/head` | `admin` | signed chain head |
 
 ## Project layout
 
-- `palisign/verifier.py` — signatures, replay, rotation
-- `palisign/registry.py` — multi-registry normalization
-- `palisign/policy.py` — tiers + policy evaluation
-- `palisign/state.py` — nonce cache, rate limiter, spend ledger
-- `palisign/evidence.py` — tamper-evident log + verifier CLI
-- `palisign/server.py` — FastAPI app
-- `demo/` — keygen + nine-scenario client + one-command demo
-- `docs/` — landing site (GitHub Pages)
-- `THREAT_MODEL.md` — scenarios, OWASP mapping, honest limits
+- `src/httpsig.rs`: RFC 9421 parsing, signature base, Ed25519, Content-Digest
+- `src/verifier.rs`: profiles, freshness, coverage rules, key resolution, replay
+- `src/registry.rs`, `src/directory.rs`, `src/net.rs`: registry sources, key-directory cache, SSRF-guarded fetches
+- `src/classify.rs`, `src/privacypass.rs`: bot / human / unknown
+- `src/policy.rs`, `src/state.rs`: tiers, checks, rate limits, spend
+- `src/evidence.rs`, `src/auth.rs`, `src/server.rs`, `src/main.rs`
+- `src/demo.rs`, `demo/`: demo keys, signer, scenario client, one-command demo
+- `docs/`: landing site (GitHub Pages)
+- `THREAT_MODEL.md`: scenarios, controls and honest limits
 
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest tests/ -q    # 21 tests
+cargo test            # unit tests (RFC 9421, Web Bot Auth and RFC 9578 vectors) + end-to-end server tests
 ```
 
 ## Roadmap
 
-- Live Web Bot Auth (RFC 9421) wire format and key-directory fetching
-- Visa TAP / Mastercard Agent Pay directory connectors
-- Redis backends for nonce/rate/spend state (multi-node)
-- Express and Go middleware; published PyPI package with `@guard` decorator
-- MCP server so agent builders can pre-check themselves before calling you
-- Palisign reputation signal derived from observed decision outcomes
+- Directory response signatures (Web Bot Auth Appendix B domain binding)
+- Fetching `ips_uri` lists and Signature Agent Cards by URL
+- Live Visa TAP / Mastercard Agent Pay key-store connectors
+- Shared state (Redis) for nonces, rate limits and spend across nodes
+- Middleware for common frameworks, and an MCP server so agents can pre-check
+- Reputation signal derived from observed decision outcomes
 
 ## License
 

@@ -1,28 +1,30 @@
 # Contributing to Palisign
 
-Thanks for your interest. Until the 0.2 interfaces settle, the highest-value
+Thanks for your interest. Until the 0.3 interfaces settle, the highest-value
 contributions are:
 
-- **Registry connectors**: live Web Bot Auth key-directory fetching, Visa TAP
-  and Mastercard Agent Pay directory clients.
-- **Middleware**: Express/Node and Go equivalents of the FastAPI guard.
-- **Redis backends** for the nonce cache, rate limiter, and spend ledger.
+- **Registry connectors**: Visa TAP and Mastercard Agent Pay key stores,
+  `ips_uri` lists, Signature Agent Cards fetched by URL.
+- **Directory domain binding**: verifying Web Bot Auth signed directory
+  responses (draft Appendix B).
+- **Shared state** for the nonce store, rate limiter, and spend ledger.
+- **Middleware** for common web frameworks that forwards to `/v1/decisions`.
 - **Real-world agent traces**: anonymized header captures of agent traffic
   help us harden verification against what agents actually send.
 
 ## Development setup
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-.venv/bin/python demo/keygen.py
-.venv/bin/python -m pytest tests/ -q
+cargo build
+cargo test
+cargo fmt --check && cargo clippy --all-targets -- -D warnings
 bash demo/run_demo.sh
 ```
 
 ## Ground rules
 
-- Every behavior change ships with a test.
+- Every behavior change ships with a test. Security fixes also need a test
+  that fails when the fix is removed.
 - The evidence chain format is append-only in spirit: never make old logs
   unverifiable.
 - Policy semantics changes need a THREAT_MODEL.md update in the same PR.

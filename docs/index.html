@@ -47,6 +47,7 @@
   <div class="standards">
     <span class="standard-chip">Built on Web Bot Auth (IETF)</span>
     <span class="standard-chip">RFC 9421 HTTP Message Signatures</span>
+    <span class="standard-chip">Privacy Pass (RFC 9578)</span>
     <span class="standard-chip">Mapped to OWASP Agentic Top 10</span>
     <span class="standard-chip">Monitor mode: zero-risk rollout</span>
   </div>
@@ -82,23 +83,48 @@
       <div class="card reveal">
         <div class="num">1</div>
         <h3>Verify everywhere</h3>
-        <p>Cryptographic signature checks (Web Bot Auth model) with replay protection and key rotation, plus one normalized answer across every registry: Visa TAP, Mastercard Agent Pay, Web Bot Auth directories. No single rail will score its competitors’ agents. A neutral layer can.</p>
+        <p>RFC 9421 signatures in the Web Bot Auth, Visa TAP and Mastercard Agent Pay profiles, checked against one agent registry that normalizes every source, or against the agent’s own key directory. Replay protection, key rotation and revocation across all of them. No single rail will score its competitors’ agents. A neutral layer can.</p>
       </div>
       <div class="card reveal">
         <div class="num">2</div>
         <h3>Decide with your policy</h3>
-        <p>Graduated trust, not bot-or-human: explicit rules per agent, rules per operator, read-only for verified strangers, your choice for the unsigned 97%. Action scopes, per-order caps, daily spend caps, rate limits, all in plain YAML.</p>
+        <p>Every request is labeled first: verified agent, verified crawler, attested human, impostor, or unknown. Then graduated trust takes over: explicit rules per agent, rules per operator, read-only for verified strangers, your choice for the unsigned 97%. Action scopes, per-order caps, daily spend caps, rate limits, all in plain YAML.</p>
       </div>
       <div class="card reveal">
         <div class="num">3</div>
         <h3>Prove every decision</h3>
-        <p>Every allow and every deny lands in a hash-chained, tamper-evident evidence log. When an agent-placed order is disputed, you have the file: who, when, which registries vouched, which rule fired.</p>
+        <p>Every allow and every deny lands in a hash-chained evidence log with a signed head you can store anywhere. When an agent-placed order is disputed, you have the file: who, when, which registries vouched, which rule fired.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section id="integrate" class="alt">
+<section id="identify" class="alt">
+  <div class="inner">
+    <div class="reveal">
+      <div class="eyebrow">Who sent it</div>
+      <h2>Bot, human, or someone pretending.</h2>
+      <p class="lede">Every verdict says what sent the request and lists the evidence behind it. Proof where proof exists, and an honest “likely” where it doesn’t.</p>
+    </div>
+    <div class="cards">
+      <div class="card reveal">
+        <h3>Signed agents</h3>
+        <p>A valid Web Bot Auth, Visa TAP or Agent Pay signature identifies the agent and its operator with certainty, and says whether a person directed the request or an autonomous crawler made it.</p>
+      </div>
+      <div class="card reveal">
+        <h3>Verified crawlers</h3>
+        <p>Crawlers that don’t sign are verified the way the big CDNs do it: the client IP must sit in the operator’s published ranges and the User-Agent must match. Claim to be Googlebot from anywhere else and you are flagged as an impostor.</p>
+      </div>
+      <div class="card reveal">
+        <h3>Attested humans</h3>
+        <p>Instead of a CAPTCHA, possible humans get a Privacy Pass challenge. A token from an attesting issuer, such as a Private Access Token, proves a real device vouched for them, without identifying the person. Each token works once.</p>
+      </div>
+    </div>
+    <p class="reveal" style="margin-top:28px">Everything else is scored, not proven: bot and HTTP-library User-Agents, failed signatures, browser headers that don’t add up, and your CDN’s bot score if you forward it. Those can say “likely,” never “verified,” and the verdict says which.</p>
+  </div>
+</section>
+
+<section id="integrate">
   <div class="inner">
     <div class="reveal">
       <div class="eyebrow">Integrate</div>
@@ -108,31 +134,45 @@
 
     <div class="code-tabs" id="ctabs">
       <button class="active" data-pane="curl">cURL</button>
-      <button data-pane="python">Python middleware</button>
+      <button data-pane="agent">What an agent sends</button>
       <button data-pane="response">The verdict</button>
     </div>
 
     <div class="codeblock" id="pane-curl">
       <button class="copy-btn" onclick="copyPane('curl')">Copy</button>
-<pre><span class="cm"># Forward the agent's signed request for a decision</span>
-curl -X POST https://api.palisign.com/verify \
-  -H <span class="st">"Signature-Agent: shopbot"</span> \
-  -H <span class="st">"Signature-Created: 1764540000"</span> \
-  -H <span class="st">"Signature-Nonce: 8f3a91c2d4e5b6a7"</span> \
-  -H <span class="st">"Signature: kX4t…Zw=="</span> \
-  -d <span class="st">'{"action": "create_order", "amount_usd": 120}'</span></pre>
+<pre><span class="cm"># Your backend forwards the request it received, and acts on the decision</span>
+curl https://api.palisign.com/v1/decisions \
+  -H <span class="st">"Authorization: Bearer $PALISIGN_API_KEY"</span> \
+  -d <span class="st">'{
+    "method": "POST",
+    "url": "https://shop.example.com/api/orders",
+    "headers": {
+      "signature-agent": "sig1=\"https://shopbot.example/.well-known/http-message-signatures-directory\"",
+      "signature-input": "sig1=(\"@method\" \"@authority\" \"@path\" \"@query\" …);created=…;expires=…;nonce=…;tag=\"web-bot-auth\"",
+      "signature": "sig1=:kX4t…Zw==:",
+      "content-digest": "sha-256=:…:",
+      "user-agent": "Mozilla/5.0 (compatible; shopbot/1.0)"
+    },
+    "body_b64": "eyJhbW91bnRfdXNkIjogMTIwfQ==",
+    "action": "create_order",
+    "client_ip": "203.0.113.7"
+  }'</span></pre>
     </div>
 
-    <div class="codeblock" id="pane-python" style="display:none">
-      <button class="copy-btn" onclick="copyPane('python')">Copy</button>
-<pre><span class="kw">from</span> palisign <span class="kw">import</span> <span class="fn">guard</span>
+    <div class="codeblock" id="pane-agent" style="display:none">
+      <button class="copy-btn" onclick="copyPane('agent')">Copy</button>
+<pre><span class="cm"># A Web Bot Auth signed order (RFC 9421), as it reaches your server</span>
+POST /api/orders HTTP/1.1
+Host: shop.example.com
+Content-Digest: sha-256=:Xm4k…:
+Signature-Agent: sig1=<span class="st">"https://shopbot.example/.well-known/http-message-signatures-directory"</span>
+Signature-Input: sig1=(<span class="st">"@method" "@authority" "@path" "@query"</span>
+    <span class="st">"signature-agent";key="sig1" "content-digest"</span>);created=1764540000;
+    expires=1764540300;keyid=<span class="st">"poqk…r0U"</span>;nonce=<span class="st">"8f3a…"</span>;tag=<span class="st">"web-bot-auth"</span>
+Signature: sig1=:kX4t…Zw==:
 
-<span class="cm"># One decorator. Out-of-policy agents never reach your code.</span>
-<span class="fn">@app.post</span>(<span class="st">"/api/orders"</span>)
-<span class="fn">@guard</span>(action=<span class="st">"create_order"</span>)
-<span class="kw">async def</span> <span class="fn">create_order</span>(order: Order, agent: VerifiedAgent):
-    <span class="cm"># agent.id, agent.operator, agent.tier: already verified</span>
-    <span class="kw">return</span> fulfill(order)</pre>
+<span class="cm"># Palisign fetches the keys from the Signature-Agent URL (or its registry),</span>
+<span class="cm"># checks the signature, the nonce and the 8-minute window for orders.</span></pre>
     </div>
 
     <div class="codeblock" id="pane-response" style="display:none">
@@ -141,11 +181,13 @@ curl -X POST https://api.palisign.com/verify \
   <span class="k">"decision"</span>: <span class="st">"allow"</span>,
   <span class="k">"tier"</span>: <span class="st">"agent-rule"</span>,
   <span class="k">"agent"</span>: { <span class="k">"id"</span>: <span class="st">"shopbot"</span>, <span class="k">"operator"</span>: <span class="st">"acme-shopping-ai"</span> },
+  <span class="k">"client"</span>: { <span class="k">"class"</span>: <span class="st">"bot"</span>, <span class="k">"kind"</span>: <span class="st">"signed_agent"</span>, <span class="k">"confidence"</span>: <span class="st">"verified"</span>, <span class="k">"acting_for_human"</span>: <span class="st">true</span> },
   <span class="k">"verification"</span>: {
     <span class="k">"signature"</span>: <span class="st">"valid"</span>,
+    <span class="k">"binding"</span>: <span class="st">"request"</span>,
     <span class="k">"registries"</span>: { <span class="k">"webbotauth"</span>: <span class="st">"active"</span>, <span class="k">"visa-tap"</span>: <span class="st">"active"</span> }
   },
-  <span class="k">"policy"</span>: { <span class="k">"checks"</span>: <span class="st">"7 passed / 7"</span> },
+  <span class="k">"policy"</span>: { <span class="k">"checks"</span>: <span class="st">"8 passed / 8"</span> },
   <span class="k">"evidence_id"</span>: <span class="st">"9f2e28bd4036a665…"</span>
 }</pre>
     </div>
@@ -157,7 +199,7 @@ curl -X POST https://api.palisign.com/verify \
     <div class="reveal">
       <div class="eyebrow">Evidence</div>
       <h2>Every decision, chained and checkable.</h2>
-      <p class="lede">Each verdict is hashed together with the one before it. Change a single byte of history and verification fails. Auditors, disputes, and incident reviews get facts, not recollections.</p>
+      <p class="lede">Each verdict is hashed together with the one before it, and the head of the chain is signed. Edit a record and the chain breaks. Rewrite or cut the log and it no longer matches the signed head you keep. Auditors, disputes, and incident reviews get facts, not recollections.</p>
     </div>
     <div class="chain reveal">
       <div class="block"><b>#1 DENY: unsigned</b>prev: 000000…<span class="h">hash: 8071d6…</span></div>
@@ -204,7 +246,7 @@ curl -X POST https://api.palisign.com/verify \
         <div class="num">4</div>
         <div>
           <h3>Flip to enforce</h3>
-          <p>Call <code class="inline">POST /verify</code> from your gateway, or drop the middleware into FastAPI or Express. Allowed agents pass through; everything else gets a 403 and an evidence record.</p>
+          <p>Call <code class="inline">POST /v1/decisions</code> from your gateway or backend and act on the answer. Allowed requests pass through. Agents that are refused get a 403 that says how to sign, possible humans get a 401 with a Privacy Pass challenge instead of a CAPTCHA, and every decision gets an evidence record.</p>
         </div>
       </div>
     </div>
@@ -224,7 +266,11 @@ curl -X POST https://api.palisign.com/verify \
     <div class="faq">
       <details>
         <summary>Isn’t this just another bot blocker?</summary>
-        <p>No. Mostly the opposite. Bot blockers answer “human or not.” Palisign answers “what is this specific agent allowed to do here,” which usually means letting more good agents through, safely: verified strangers get read-only instead of a CAPTCHA, and monitor mode means you never block anything you didn’t choose to.</p>
+        <p>No. Mostly the opposite. Palisign does tell you whether a bot or a human sent the request, but that is the start, not the answer. The question it answers is “what is this specific agent allowed to do here,” which usually means letting more good agents through, safely: verified strangers get read-only instead of a CAPTCHA, and monitor mode means you never block anything you didn’t choose to.</p>
+      </details>
+      <details>
+        <summary>How do you tell a human from a bot?</summary>
+        <p>With proof where it exists. Agents prove themselves with signatures, crawlers with published IP ranges, and humans with Privacy Pass tokens from an attesting issuer. Without proof, Palisign looks at User-Agent claims, header consistency and your CDN’s bot score, and labels the result “likely” rather than “verified.” A careful script can copy a browser’s headers, so we never pretend otherwise.</p>
       </details>
       <details>
         <summary>Does Palisign replace Cloudflare, Akamai, or my payment processor?</summary>
@@ -236,15 +282,15 @@ curl -X POST https://api.palisign.com/verify \
       </details>
       <details>
         <summary>What stops someone replaying a captured signed request?</summary>
-        <p>Every signature covers a one-time nonce along with the method, path, body digest, and timestamp. The second presentation of the same nonce is rejected as a replay and recorded in the evidence log.</p>
+        <p>For orders and other state-changing actions, the signature must cover the method, path, query string and body digest, carry a one-time nonce, and expire within 8 minutes. The second presentation of the same nonce is rejected as a replay and recorded in the evidence log. A signature made for another site is rejected too, so it can’t be relayed to you.</p>
       </details>
       <details>
         <summary>Are you a KYC / identity provider?</summary>
-        <p>No. Verifying the human behind an agent belongs to KYC providers. Palisign consumes and surfaces those signals alongside registry status; it doesn’t replace them. We are explicit with customers about what we don’t solve.</p>
+        <p>No. Palisign can tell that a human is behind a request (a Privacy Pass token proves an attester vouched for the device), but not who that human is, and that is deliberate: the token is unlinkable. Knowing who the person is belongs to KYC providers and the payment networks. We are explicit with customers about what we don’t solve.</p>
       </details>
       <details>
         <summary>What do you see of my traffic?</summary>
-        <p>Only what a verdict requires: the method, path, request body, and the four signature headers of the request being verified. The body is needed because the agent’s signature covers a hash of it. We never receive your cookies, auth headers, or session data, and protected endpoints are never proxied through us; your traffic keeps flowing directly to you.</p>
+        <p>Only what a verdict requires: the method, URL and body of the request, its signature headers, the User-Agent and a few browser headers used to tell humans from bots, and the client IP if you choose to send it. The body is needed because the agent’s signature covers a hash of it. We never receive your cookies, your auth headers, or session data (a Privacy Pass token is the one Authorization value worth forwarding), and protected endpoints are never proxied through us; your traffic keeps flowing directly to you.</p>
       </details>
     </div>
   </div>
@@ -299,10 +345,11 @@ curl -X POST https://api.palisign.com/verify \
 
 <script>
   const scenarios = {
-    "Unsigned agent": `{
+    "Unsigned script": `{
   "decision": "<span class='deny'>DENY</span>",
   "tier": "<span class='s'>unsigned-default</span>",
-  "verification": { "signature": "<span class='s'>missing</span>", "registries": {} },
+  "client": { "class": "<span class='s'>bot</span>", "kind": "<span class='s'>automation_tool</span>", "confidence": "<span class='s'>high</span>" },
+  "verification": { "signature": "<span class='s'>missing</span>" },
   "reasons": [
     "resolved to tier 'unsigned-default' with no permissions"
   ],
@@ -312,27 +359,40 @@ curl -X POST https://api.palisign.com/verify \
   "decision": "<span class='allow'>ALLOW</span>",
   "tier": "<span class='s'>agent-rule</span>",
   "agent": { "id": "<span class='s'>shopbot</span>", "operator": "<span class='s'>acme-shopping-ai</span>" },
+  "client": { "class": "<span class='s'>bot</span>", "kind": "<span class='s'>signed_agent</span>", "acting_for_human": <span class='s'>true</span> },
   "verification": {
     "signature": "<span class='s'>valid</span>",
     "registries": { "webbotauth": "<span class='s'>active</span>", "visa-tap": "<span class='s'>active</span>" }
   },
-  "policy": { "checks": "<span class='s'>7 passed / 7</span>" },
+  "policy": { "checks": "<span class='s'>8 passed / 8</span>" },
   "evidence_id": "<span class='s'>9f2e28bd4036a665…</span>"
 }`,
-    "Daily cap hit": `{
+    "Fake Googlebot": `{
   "decision": "<span class='deny'>DENY</span>",
-  "tier": "<span class='s'>agent-rule</span>",
-  "agent": { "id": "<span class='s'>shopbot</span>" },
-  "verification": { "signature": "<span class='s'>valid</span>" },
+  "tier": "<span class='s'>unsigned-default</span>",
+  "client": {
+    "class": "<span class='s'>bot</span>", "kind": "<span class='s'>impersonation_suspected</span>",
+    "claimed_agent": "<span class='s'>googlebot</span>"
+  },
   "reasons": [
-    "$720.00 spent today + $300.00 vs daily cap $800.00"
+    "resolved to tier 'unsigned-default' with no permissions"
   ],
   "evidence_id": "<span class='s'>79d21c8c1d37a3f5…</span>"
+}`,
+    "Attested human": `{
+  "decision": "<span class='allow'>ALLOW</span>",
+  "tier": "<span class='s'>human-attested</span>",
+  "client": {
+    "class": "<span class='s'>human</span>", "kind": "<span class='s'>attested_human</span>",
+    "identity": "<span class='s'>pat-issuer.example</span>"
+  },
+  "verification": { "signature": "<span class='s'>missing</span>" },
+  "evidence_id": "<span class='s'>3c7a90e41b2d58f6…</span>"
 }`,
     "Replay attack": `{
   "decision": "<span class='deny'>DENY</span>",
   "tier": "<span class='s'>unsigned-default</span>",
-  "agent": { "id": "<span class='s'>shopbot</span>" },
+  "client": { "class": "<span class='s'>bot</span>", "kind": "<span class='s'>failed_signature</span>" },
   "verification": { "signature": "<span class='s'>replayed</span>" },
   "reasons": [
     "signature nonce was already used (replay attack)"
@@ -359,7 +419,7 @@ curl -X POST https://api.palisign.com/verify \
     btn.onclick = () => {
       document.querySelectorAll("#ctabs button").forEach(x => x.classList.remove("active"));
       btn.classList.add("active");
-      ["curl","python","response"].forEach(p =>
+      ["curl","agent","response"].forEach(p =>
         document.getElementById("pane-" + p).style.display = p === btn.dataset.pane ? "" : "none");
     };
   });

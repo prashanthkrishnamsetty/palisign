@@ -1,7 +1,36 @@
 {
-  "shopbot": {
-    "public_key": "xKf303tduPvr58u8Hkpr5p8KfezZHg4bgunR3WiW0pw=",
-    "operator": "acme-shopping-ai",
-    "status": "active"
-  }
+  "accepted_tags": [
+    "agent-browser-auth",
+    "agent-payer-auth"
+  ],
+  "agents": [
+    {
+      "card": {
+        "client_name": "shopbot",
+        "client_uri": "https://shopbot.agents.palisign.example/",
+        "web_bot_auth": {
+          "expected-user-agent": "Mozilla/5.0 (compatible; shopbot/1.0*",
+          "purpose": "shopping",
+          "trigger": "fetcher"
+        }
+      },
+      "category": "ai-agent",
+      "id": "shopbot",
+      "jwks": {
+        "keys": [
+          {
+            "crv": "Ed25519",
+            "kid": "HMW2HZmX2GF8Bc-NR-anda0dx3CWColnkZfGMBDDLO8",
+            "kty": "OKP",
+            "use": "sig",
+            "x": "xKf303tduPvr58u8Hkpr5p8KfezZHg4bgunR3WiW0pw"
+          }
+        ]
+      },
+      "operator": "acme-shopping-ai",
+      "signature_agent": "https://shopbot.agents.palisign.example/.well-known/http-message-signatures-directory",
+      "status": "active"
+    }
+  ],
+  "description": "Mock mirror of the Visa Trusted Agent Protocol key store (demo data)."
 }

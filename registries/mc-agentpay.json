@@ -1,7 +1,36 @@
 {
-  "travelbot": {
-    "public_key": "AwreZSAkIJyPhVWLmSc62/qhmwY1ZyYZPwIaMXtZY20=",
-    "operator": "globetrot-ai",
-    "status": "active"
-  }
+  "accepted_tags": [
+    "web-bot-auth",
+    "agent-payer-auth"
+  ],
+  "agents": [
+    {
+      "card": {
+        "client_name": "travelbot",
+        "client_uri": "https://travelbot.agents.palisign.example/",
+        "web_bot_auth": {
+          "expected-user-agent": "Mozilla/5.0 (compatible; travelbot/1.0*",
+          "purpose": "travel-booking",
+          "trigger": "fetcher"
+        }
+      },
+      "category": "ai-agent",
+      "id": "travelbot",
+      "jwks": {
+        "keys": [
+          {
+            "crv": "Ed25519",
+            "kid": "CF1fzMMfSD5fxhBOnSbo00yzEaAgXcjhy2JLeEUE9y4",
+            "kty": "OKP",
+            "use": "sig",
+            "x": "AwreZSAkIJyPhVWLmSc62_qhmwY1ZyYZPwIaMXtZY20"
+          }
+        ]
+      },
+      "operator": "globetrot-ai",
+      "signature_agent": "https://travelbot.agents.palisign.example/.well-known/http-message-signatures-directory",
+      "status": "active"
+    }
+  ],
+  "description": "Mock mirror of the Mastercard Agent Pay directory (demo data)."
 }

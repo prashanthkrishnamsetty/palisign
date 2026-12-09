@@ -1,17 +1,89 @@
 {
-  "shopbot": {
-    "public_key": "xKf303tduPvr58u8Hkpr5p8KfezZHg4bgunR3WiW0pw=",
-    "operator": "acme-shopping-ai",
-    "status": "active"
-  },
-  "roguebot": {
-    "public_key": "pnfRJ6gX0mTUkpKZV2xckXxinjofh+Eh/Wj1M7q0Nl0=",
-    "operator": "unknown-operator",
-    "status": "revoked"
-  },
-  "newbot": {
-    "public_key": "bM1h/3FF2cJuuovnHNeOLnrjfubP5VLIR8aigU1xe2U=",
-    "operator": "fresh-startup-ai",
-    "status": "active"
-  }
+  "accepted_tags": [
+    "web-bot-auth"
+  ],
+  "agents": [
+    {
+      "card": {
+        "client_name": "shopbot",
+        "client_uri": "https://shopbot.agents.palisign.example/",
+        "web_bot_auth": {
+          "expected-user-agent": "Mozilla/5.0 (compatible; shopbot/1.0*",
+          "purpose": "shopping",
+          "trigger": "fetcher"
+        }
+      },
+      "category": "ai-agent",
+      "id": "shopbot",
+      "jwks": {
+        "keys": [
+          {
+            "crv": "Ed25519",
+            "kid": "HMW2HZmX2GF8Bc-NR-anda0dx3CWColnkZfGMBDDLO8",
+            "kty": "OKP",
+            "use": "sig",
+            "x": "xKf303tduPvr58u8Hkpr5p8KfezZHg4bgunR3WiW0pw"
+          }
+        ]
+      },
+      "operator": "acme-shopping-ai",
+      "signature_agent": "https://shopbot.agents.palisign.example/.well-known/http-message-signatures-directory",
+      "status": "active"
+    },
+    {
+      "card": {
+        "client_name": "roguebot",
+        "client_uri": "https://roguebot.agents.palisign.example/",
+        "web_bot_auth": {
+          "expected-user-agent": "Mozilla/5.0 (compatible; roguebot/1.0*",
+          "purpose": "unknown",
+          "trigger": "crawler"
+        }
+      },
+      "category": "ai-agent",
+      "id": "roguebot",
+      "jwks": {
+        "keys": [
+          {
+            "crv": "Ed25519",
+            "kid": "vBa5J2q9snqR1CUDjgAaPCCfsTasvki-8CkggTLYrgQ",
+            "kty": "OKP",
+            "use": "sig",
+            "x": "pnfRJ6gX0mTUkpKZV2xckXxinjofh-Eh_Wj1M7q0Nl0"
+          }
+        ]
+      },
+      "operator": "unknown-operator",
+      "signature_agent": "https://roguebot.agents.palisign.example/.well-known/http-message-signatures-directory",
+      "status": "revoked"
+    },
+    {
+      "card": {
+        "client_name": "newbot",
+        "client_uri": "https://newbot.agents.palisign.example/",
+        "web_bot_auth": {
+          "expected-user-agent": "Mozilla/5.0 (compatible; newbot/1.0*",
+          "purpose": "price-comparison",
+          "trigger": "fetcher"
+        }
+      },
+      "category": "ai-agent",
+      "id": "newbot",
+      "jwks": {
+        "keys": [
+          {
+            "crv": "Ed25519",
+            "kid": "nis8rlA2Pg5whU0FXP8coy-_-KNAvlSFWa754qirdkg",
+            "kty": "OKP",
+            "use": "sig",
+            "x": "bM1h_3FF2cJuuovnHNeOLnrjfubP5VLIR8aigU1xe2U"
+          }
+        ]
+      },
+      "operator": "fresh-startup-ai",
+      "signature_agent": "https://newbot.agents.palisign.example/.well-known/http-message-signatures-directory",
+      "status": "active"
+    }
+  ],
+  "description": "Mock Web Bot Auth registry (demo data). Keys are pinned so the demo runs offline."
 }

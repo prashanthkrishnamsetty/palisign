@@ -26,27 +26,34 @@ hardcoded deny.
 
 | # | Scenario | Control | Status |
 |---|----------|---------|--------|
-| 1 | Agent impersonation: attacker claims to be a known agent | Ed25519 signature over method, path, body digest, timestamp, nonce, agent id; key fetched from registries | Implemented |
-| 2 | Replay: attacker captures a valid signed request and resends it | Per-signature nonce, server-side nonce cache with TTL; second presentation returns `replayed` | Implemented |
-| 3 | Tampering: attacker modifies body/path of a signed request in flight | Body digest and path are inside the signed canonical string | Implemented |
-| 4 | Stale credential reuse: signature generated long ago | `Signature-Created` timestamp, 300s max clock skew | Implemented |
-| 5 | Revoked agent: credentials pulled by a registry after compromise | Revocation checked across ALL registries; revoked anywhere = denied everywhere | Implemented |
-| 6 | Reputation shopping: agent active in a weak registry only | `min_registries` policy knob; registry statuses itemized in the verdict | Implemented |
-| 7 | Excessive agency (OWASP): compromised or buggy agent overspends | Per-order cap + cumulative daily cap per agent | Implemented |
-| 8 | Scope creep (OWASP tool misuse): agent performs actions beyond its mandate | Per-tier/per-agent action allowlists | Implemented |
-| 9 | Volumetric abuse: scraping, inventory-hoarding, runaway loops | Sliding-window rate limit per agent, per-rule override | Implemented |
-| 10 | Key compromise and rotation: operator must rotate without downtime | Registry entries accept multiple concurrent public keys | Implemented |
-| 11 | False-positive declines: legitimate agents blocked, revenue lost | Monitor mode (classify, never block) + graduated tiers (verified-unknown gets read-only, not a 403) | Implemented |
-| 12 | Audit/dispute: "why did the agent's order go through / get blocked?" | Hash-chained, tamper-evident evidence log; every check itemized per decision | Implemented |
-| 13 | Evidence tampering: insider edits history after an incident | Each record's hash covers the previous record's hash; `python -m palisign.evidence` verifies the chain | Implemented |
-| 14 | Alert fatigue: denies go unnoticed | Optional webhook on every enforced deny (`PALISIGN_ALERT_WEBHOOK`) | Implemented |
+| 1 | Agent impersonation: attacker claims to be a known agent | RFC 9421 signature (Web Bot Auth, Visa TAP, Agent Pay profiles), Ed25519 strict verification; key looked up by the (Signature-Agent URL, keyid) pair, never by keyid alone | Implemented |
+| 2 | Replay: attacker captures a valid signed request and resends it | Nonce required for state-changing actions; nonce store keyed by key and nonce, kept until the signature expires; full store fails closed | Implemented |
+| 3 | Tampering: attacker modifies the request in flight | State-changing actions need `@method`, `@path`, `@query` (or `@target-uri`) and `content-digest`; the digest is checked against the body. Read-only actions accept Web Bot Auth's `@authority` minimum and report `binding: authority` | Implemented |
+| 4 | Stale credential reuse | `created` and `expires` required; 24 h max window for reads, 8 min for state-changing actions, 60 s skew | Implemented |
+| 5 | Revoked agent | Revoking an entry revokes its id, directory URL and keys in every source; local overrides can revoke agents from read-only sources | Implemented |
+| 6 | Reputation shopping: agent active in a weak registry only | `min_registries`; per-registry statuses itemized in the verdict; tags accepted per source | Implemented |
+| 7 | Excessive agency (OWASP): compromised or buggy agent overspends | Per-order cap; daily cap reserved atomically, so concurrent orders cannot both slip under it | Implemented |
+| 8 | Scope creep (OWASP tool misuse) | Per-tier and per-agent action allowlists | Implemented |
+| 9 | Volumetric abuse | Sliding-window rate limit keyed by verified identity, else client IP; bounded memory | Implemented |
+| 10 | Key compromise and rotation | Directories and entries list several keys; a refetched directory that drops a key stops it verifying; `nbf`/`exp` honored | Implemented |
+| 11 | False-positive declines | Monitor mode; graduated tiers; `unclassified` read-only stance for traffic that may be human; 401 + Privacy Pass challenge instead of a flat 403 | Implemented |
+| 12 | Audit and dispute | Hash-chained log; every check itemized per decision; decisions fail with 503 if they cannot be recorded | Implemented |
+| 13 | Evidence tampering by someone who can write the log | Signed chain heads (`GET /v1/evidence/head`); verifying against a head stored elsewhere detects rewrites and truncation up to that head. The chain alone does not | Implemented (needs heads stored off-box) |
+| 14 | Alert fatigue | Optional webhook on every enforced deny | Implemented |
+| 15 | Name squatting: exhausting a named agent's rate limit or spend with unsigned requests in its name | Limits and spend keyed by verified identity only; unverified claims never get policy (Web Bot Auth §4.1) | Implemented |
+| 16 | Cross-site relay: a signature made for another site replayed here | `origins` allowlist; a signature over any other authority is invalid | Implemented |
+| 17 | SSRF through Signature-Agent | HTTPS only, no redirects, no proxies, public addresses only (filtered at DNS resolution), 64 KiB and 3 s limits, 64 keys, coalesced fetches, 8 in flight | Implemented |
+| 18 | Signing with published example keys | Known test keys (RFC 9421 B.1.4) rejected by default | Implemented |
+| 19 | Crawler impersonation by User-Agent | Registered crawlers verified by IP range plus User-Agent; a User-Agent claiming a registered agent without verification is `impersonation_suspected` | Implemented |
+| 20 | Humans mistaken for bots, or bots posing as humans | Privacy Pass tokens (RFC 9578 type 2) bound to a time window, double-spend checked; header heuristics only ever say "likely" | Implemented |
+| 21 | Unauthenticated use of the decision and admin APIs | API keys (hashed at rest, constant-time compare, `decide`/`admin` scopes); fail closed with no keys; loopback bind by default; `--insecure-no-auth` refused on non-loopback binds | Implemented |
 
 ## OWASP Top 10 for Agentic Applications mapping
 
-- **Identity abuse / agent impersonation** → scenarios 1, 2, 5, 10
+- **Identity abuse / agent impersonation** → scenarios 1, 2, 5, 10, 15, 16, 18, 19
 - **Excessive agency** → scenarios 7, 8, 9
-- **Insecure inter-agent communication (ASI07)** → scenarios 1, 3 (Palisign sits
-  at the boundary where another party's agent talks to your system)
+- **Insecure inter-agent communication (ASI07)** → scenarios 1, 3, 16 (Palisign
+  sits at the boundary where another party's agent talks to your system)
 - **Rogue agents** → scenarios 5, 7, 9, 12
 
 ## Out of scope (honest limits)
@@ -56,14 +63,24 @@ hardcoded deny.
    limits the blast radius (caps, scopes, rates); it does not read minds.
    Pair with transaction-level fraud scoring.
 2. **Prompt injection inside the agent** happens before the request reaches us.
-   OWASP's own guidance: assume a working injection and contain it. Our caps
-   and scopes are that containment, not a prevention claim.
-3. **Human-behind-the-agent verification** (is the principal a real customer?)
-   belongs to KYC providers (Sumsub, Experian Agent Trust). We consume and
-   surface their signals; we do not replace them.
-4. **Single-node state.** Nonce cache, rate limits, and spend ledgers are
-   in-process. Multi-node deployments need the Redis backend (roadmap) or
-   sticky routing; semantics are already defined for that move.
-5. **Mock registries.** Live Visa TAP / Mastercard Agent Pay directory access
-   requires partnership agreements; until then the registry hub normalizes
-   local mirrors and Web Bot Auth key directories.
+   Our caps and scopes are containment, not prevention.
+3. **Who the human is.** Privacy Pass proves an attester vouched for the
+   client, not who the person is, and tokens can be farmed by people who pass
+   attestation. Identity of the principal behind an agent belongs to KYC
+   providers and to payment-network consumer tokens (Visa TAP's consumer
+   recognition object, which Palisign does not verify yet).
+4. **Unsigned bots that imitate browsers well.** Header heuristics catch
+   careless automation only. Network-wide fingerprinting (JA4, behavior) is
+   what edges like Cloudflare are for; Palisign consumes their score.
+5. **Authority-bound signatures are replayable until they expire.** Web Bot
+   Auth allows signatures over `@authority` alone. Palisign accepts them for
+   read-only actions and reports `binding: authority`; rate limits bound the
+   damage.
+6. **Single-node state.** Nonces, rate limits and spend are in-process. Several
+   nodes need shared state or sticky routing.
+7. **Mock payment-network registries.** Live Visa TAP and Mastercard Agent Pay
+   key stores need partnership agreements; until then those sources are local
+   mirrors.
+8. **Directory domain binding.** Web Bot Auth's signed directory responses
+   (Appendix B) are not verified yet, so a directory URL is trusted as "whoever
+   controls this URL", nothing more.
